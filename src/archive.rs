@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{Cursor, Write};
+use std::io::Write;
 use std::path::{Component as PathComponent, Path};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -41,8 +41,13 @@ fn component_for_path(path: &Path) -> Result<Option<Component>> {
     }
 }
 
-pub fn extract_runtime(zip_bytes: &[u8], dest: &Path, changed: &HashSet<Component>) -> Result<()> {
-    let mut archive = ZipArchive::new(Cursor::new(zip_bytes)).context("invalid runtime ZIP")?;
+pub fn extract_runtime(
+    archive_path: &Path,
+    dest: &Path,
+    changed: &HashSet<Component>,
+) -> Result<()> {
+    let file = File::open(archive_path).context("cannot open runtime ZIP")?;
+    let mut archive = ZipArchive::new(file).context("invalid runtime ZIP")?;
     let runtime_root = dest.join("runtime");
     fs::create_dir_all(&runtime_root)?;
 
@@ -201,6 +206,7 @@ pub fn install_atomic(temp: &Path, dest: &Path, changed: &HashSet<Component>) ->
 mod tests {
     use super::*;
     use std::fs::OpenOptions;
+    use std::io::Cursor;
     use std::path::PathBuf;
     use std::time::{Duration, UNIX_EPOCH};
     use zip::write::SimpleFileOptions;
@@ -227,15 +233,25 @@ mod tests {
         path
     }
 
+    fn write_zip(root: &Path, entries: &[(&str, &[u8])]) -> PathBuf {
+        fs::create_dir_all(root).unwrap();
+        let path = root.join("source.zip");
+        fs::write(&path, make_zip(entries)).unwrap();
+        path
+    }
+
     #[test]
     fn archive_extracts_only_changed_components() {
         let root = temp_root("extract");
-        let zip = make_zip(&[
-            ("runtime/manifest.json", b"{}"),
-            ("runtime/node/node.exe", b"node"),
-            ("runtime/ffmpeg/ffmpeg.exe", b"ffmpeg"),
-            ("runtime/ffmpeg/ffprobe.exe", b"ffprobe"),
-        ]);
+        let zip = write_zip(
+            &root,
+            &[
+                ("runtime/manifest.json", b"{}"),
+                ("runtime/node/node.exe", b"node"),
+                ("runtime/ffmpeg/ffmpeg.exe", b"ffmpeg"),
+                ("runtime/ffmpeg/ffprobe.exe", b"ffprobe"),
+            ],
+        );
         let changed: HashSet<Component> = [Component::Ffmpeg].into_iter().collect();
         extract_runtime(&zip, &root, &changed).unwrap();
         assert!(root.join("runtime/ffmpeg/ffmpeg.exe").is_file());
@@ -247,7 +263,10 @@ mod tests {
     #[test]
     fn archive_rejects_paths_outside_runtime() {
         let root = temp_root("bad-path");
-        let zip = make_zip(&[("runtime/manifest.json", b"{}"), ("../evil.txt", b"bad")]);
+        let zip = write_zip(
+            &root,
+            &[("runtime/manifest.json", b"{}"), ("../evil.txt", b"bad")],
+        );
         let changed = HashSet::new();
         assert!(extract_runtime(&zip, &root, &changed).is_err());
         fs::remove_dir_all(&root).unwrap();

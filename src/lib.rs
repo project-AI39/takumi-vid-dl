@@ -3,6 +3,7 @@ pub mod bootstrap;
 pub mod http;
 pub mod platform;
 pub mod preflight;
+pub mod progress;
 pub mod runtime;
 pub mod state;
 pub mod ui;

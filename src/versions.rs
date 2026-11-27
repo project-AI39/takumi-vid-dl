@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use anyhow::{anyhow, Context, Result};
+use tokio::process::Command;
 
 use crate::platform::Platform;
 
@@ -65,12 +66,7 @@ pub fn tool_paths(root: &Path, platform: Platform) -> Vec<(Tool, PathBuf)> {
     ]
 }
 
-fn run_version_with<F>(tool: Tool, path: &Path, runner: F) -> Result<String>
-where
-    F: FnOnce(&Path, &[&str]) -> Result<Output>,
-{
-    let output =
-        runner(path, tool.args()).with_context(|| format!("failed to execute {}", tool.name()))?;
+fn process_output(tool: Tool, output: Output) -> Result<String> {
     if !output.status.success() {
         return Err(anyhow!(
             "{} exited with {}: {}",
@@ -86,13 +82,13 @@ where
     ))
 }
 
-pub fn run_version(tool: Tool, path: &Path) -> Result<String> {
-    run_version_with(tool, path, |target, args| {
-        Command::new(target)
-            .args(args)
-            .output()
-            .with_context(|| format!("cannot start {}", target.display()))
-    })
+async fn run_version(tool: Tool, path: &Path) -> Result<String> {
+    let output = Command::new(path)
+        .args(tool.args())
+        .output()
+        .await
+        .with_context(|| format!("cannot start {}", path.display()))?;
+    process_output(tool, output)
 }
 
 pub fn first_line(output: &str, keep_all: bool) -> String {
@@ -114,10 +110,10 @@ pub fn first_line(output: &str, keep_all: bool) -> String {
     }
 }
 
-pub fn check_all(root: &Path, platform: Platform) -> Result<Vec<VersionLine>> {
+pub async fn check_all(root: &Path, platform: Platform) -> Result<Vec<VersionLine>> {
     let mut results = Vec::new();
     for (tool, path) in tool_paths(root, platform) {
-        let text = run_version(tool, &path)?;
+        let text = run_version(tool, &path).await?;
         results.push(VersionLine { tool, text });
     }
     Ok(results)
@@ -126,16 +122,25 @@ pub fn check_all(root: &Path, platform: Platform) -> Result<Vec<VersionLine>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::ExitStatus;
+    use std::process::{Command as StdCommand, ExitStatus};
+
+    fn run_version_with<F>(tool: Tool, path: &Path, runner: F) -> Result<String>
+    where
+        F: FnOnce(&Path, &[&str]) -> Result<Output>,
+    {
+        let output = runner(path, tool.args())
+            .with_context(|| format!("failed to execute {}", tool.name()))?;
+        process_output(tool, output)
+    }
 
     fn status(success: bool) -> ExitStatus {
         let status = if cfg!(windows) {
-            Command::new("cmd")
+            StdCommand::new("cmd")
                 .args(["/C", if success { "exit 0" } else { "exit 1" }])
                 .status()
                 .unwrap()
         } else {
-            Command::new("sh")
+            StdCommand::new("sh")
                 .args(["-c", if success { "exit 0" } else { "exit 1" }])
                 .status()
                 .unwrap()

@@ -25,13 +25,16 @@ pub struct AggregateManifest {
     pub platforms: HashMap<String, PlatformInfo>,
 }
 
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut text = String::with_capacity(digest.len() * 2);
-    for byte in digest {
+pub fn format_hash(bytes: impl AsRef<[u8]>) -> String {
+    let mut text = String::with_capacity(bytes.as_ref().len() * 2);
+    for byte in bytes.as_ref() {
         text.push_str(&format!("{byte:02x}"));
     }
     text
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format_hash(Sha256::digest(bytes))
 }
 
 pub fn parse_sha256sums(text: &str) -> Result<HashMap<String, String>> {
@@ -77,17 +80,31 @@ pub fn validate_manifest(
     platform: &str,
     bytes: &[u8],
 ) -> Result<Tools> {
+    validate_manifest_info(manifest, platform, bytes.len() as u64, &sha256_hex(bytes))
+}
+
+pub fn validate_manifest_info(
+    manifest: &AggregateManifest,
+    platform: &str,
+    size: u64,
+    hash: &str,
+) -> Result<Tools> {
     let info = manifest
         .platforms
         .get(platform)
         .with_context(|| format!("platform missing from manifest: {platform}"))?;
     ensure!(
-        bytes.len() as u64 == info.size_bytes,
+        size == info.size_bytes,
         "size mismatch for {platform}: expected {}, got {}",
         info.size_bytes,
-        bytes.len()
+        size
     );
-    verify_hash(bytes, &info.sha256)?;
+    ensure!(
+        hash.eq_ignore_ascii_case(&info.sha256),
+        "SHA-256 mismatch: expected {}, got {}",
+        info.sha256,
+        hash
+    );
     ensure!(
         !info.tools.node.is_empty(),
         "manifest node version is empty"

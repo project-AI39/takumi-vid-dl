@@ -1,10 +1,15 @@
 use std::fmt;
 use std::future::Future;
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use reqwest::header::USER_AGENT;
 use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
+
+use crate::progress::TempArtifact;
+use crate::verify::format_hash;
 
 pub const USER_AGENT_VALUE: &str = "takumi-vid-dl";
 const MAX_ATTEMPTS: u32 = 3;
@@ -100,7 +105,8 @@ pub async fn fetch_json<T: DeserializeOwned>(url: &str, client: &reqwest::Client
         .with_context(|| format!("invalid JSON from {url}"))
 }
 
-pub async fn download_stream(url: &str, client: &reqwest::Client, label: &str) -> Result<Vec<u8>> {
+/// 小さなテキスト資産をメモリ上に取得する。
+pub async fn download_bytes(url: &str, client: &reqwest::Client, label: &str) -> Result<Vec<u8>> {
     let mut response = get_with_retry(client, url).await?;
     let total = response.content_length();
     let mut bytes = Vec::with_capacity(total.unwrap_or(0) as usize);
@@ -113,6 +119,37 @@ pub async fn download_stream(url: &str, client: &reqwest::Client, label: &str) -
     }
     let _ = label;
     Ok(bytes)
+}
+
+/// 大きなバイナリを一時ファイルへ直接書き込み、取得中に SHA-256 を計算する。
+pub async fn download_to_file(
+    url: &str,
+    client: &reqwest::Client,
+    directory: &Path,
+    name: &str,
+) -> Result<TempArtifact> {
+    let mut response = get_with_retry(client, url).await?;
+    tokio::fs::create_dir_all(directory).await?;
+    let path = directory.join(name);
+    let mut file = tokio::fs::File::create(&path).await?;
+    let mut hasher = Sha256::new();
+
+    loop {
+        let read = response
+            .chunk()
+            .await
+            .with_context(|| format!("stream failed: {url}"))?;
+        let Some(chunk) = read else { break };
+        tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await?;
+        hasher.update(&chunk);
+    }
+    tokio::io::AsyncWriteExt::flush(&mut file).await?;
+
+    Ok(TempArtifact {
+        path,
+        name: name.to_string(),
+        sha256: format_hash(hasher.finalize()),
+    })
 }
 
 #[cfg(test)]
@@ -172,7 +209,7 @@ mod tests {
         let counter = attempts.clone();
         let result = fetch_with_retry::<(), _, _>(3, Duration::from_millis(1), || {
             counter.fetch_add(1, Ordering::SeqCst);
-            async { Err(FetchError::Fatal("bad request".into())) }
+            async { Err(FetchError::Fatal("bad error".into())) }
         })
         .await;
         assert!(result.is_err());
@@ -180,7 +217,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn streams_bytes_and_emits_progress() {
+    async fn streams_bytes_and_computes_hash() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
@@ -192,11 +229,41 @@ mod tests {
             socket.write_all(b"hello").await.unwrap();
         });
 
-        let bytes = download_stream(&format!("http://{addr}/asset"), &client(), "test-asset")
+        let dir = std::env::temp_dir().join(format!("http-test-{}", std::process::id()));
+        let artifact = download_to_file(
+            &format!("http://{addr}/asset"),
+            &client(),
+            &dir,
+            "asset.bin",
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+
+        assert_eq!(std::fs::read(&artifact.path).unwrap(), b"hello");
+        assert_eq!(artifact.sha256, crate::verify::sha256_hex(b"hello"));
+        assert_eq!(artifact.name, "asset.bin");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn downloads_small_text_into_memory() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 1024];
+            let _ = socket.read(&mut request).await.unwrap();
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .await
+                .unwrap();
+        });
+
+        let bytes = download_bytes(&format!("http://{addr}/sums"), &client(), "sums")
             .await
             .unwrap();
         server.await.unwrap();
-
-        assert_eq!(bytes, b"hello");
+        assert_eq!(bytes, b"ok");
     }
 }
