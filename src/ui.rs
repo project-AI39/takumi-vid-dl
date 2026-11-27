@@ -445,18 +445,15 @@ async fn run_panel<W: Write>(
     }
 
     loop {
-        tokio::select! {
-            changed = rx.changed() => {
-                if changed.is_err() { break; }
-            }
-            _ = ticker.tick() => { frame += 1; }
-        }
-        let done = {
+        let closed = tokio::select! {
+            changed = rx.changed() => changed.is_err(),
+            _ = ticker.tick() => { frame += 1; false }
+        };
+        {
             let state = rx.borrow_and_update();
             writer.draw(&render_panel(&state, frame))?;
-            state.finished
-        };
-        if done {
+        }
+        if closed {
             break;
         }
     }
@@ -484,20 +481,17 @@ async fn run_plain(rx: &mut watch::Receiver<ProgressState>) -> Result<()> {
                     _ => {}
                 }
             }
-            (state.finished, state.error.clone(), state.result.clone())
+            (state.error.clone(), state.result.clone())
         };
 
-        if snapshot.0 {
-            if let Some(error) = snapshot.1 {
+        if rx.changed().await.is_err() {
+            if let Some(error) = snapshot.0 {
                 println!("error: {error}");
-            } else if let Some(result) = snapshot.2 {
+            } else if let Some(result) = snapshot.1 {
                 for row in result.rows {
                     println!("{}", row.cli_line());
                 }
             }
-            break;
-        }
-        if rx.changed().await.is_err() {
             break;
         }
     }

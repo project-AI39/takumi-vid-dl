@@ -207,9 +207,10 @@ fn identical_panel_is_not_drawn_twice() {
 }
 
 #[tokio::test]
-async fn run_panel_exits_on_finished_state() {
+async fn run_panel_exits_when_channel_closes() {
     for (state, marker) in [(completed_state(), "READY"), (failed_state(), "FAILED")] {
-        let (_tx, rx) = watch::channel(state);
+        let (tx, rx) = watch::channel(state);
+        drop(tx);
         let mut rx = rx;
         let mut buffer = Vec::new();
         run_panel(

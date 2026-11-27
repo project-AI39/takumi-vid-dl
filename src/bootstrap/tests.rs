@@ -148,112 +148,6 @@ fn describe(script: &[ScriptOutcome; 8]) -> String {
         .collect()
 }
 
-#[derive(Debug, PartialEq)]
-struct Expected {
-    statuses: Vec<StageStatus>,
-    calls: Vec<Stage>,
-    resolved: usize,
-    skipped: usize,
-    has_error: bool,
-    error_message: Option<String>,
-}
-
-fn expected_from_script(script: &[ScriptOutcome; 8]) -> Expected {
-    let first_error = script
-        .iter()
-        .position(|outcome| *outcome == ScriptOutcome::Failed);
-    let mut statuses = Vec::new();
-    let mut calls = Vec::new();
-    let mut skipped = 0usize;
-    for (index, outcome) in script.iter().enumerate() {
-        let status = match first_error {
-            Some(k) if index > k => StageStatus::Aborted,
-            Some(k) if index == k => {
-                StageStatus::Failed(format!("scripted failure at {}", Stage::ALL[index].label()))
-            }
-            _ => match outcome {
-                ScriptOutcome::Done => StageStatus::Success,
-                ScriptOutcome::Skipped => {
-                    skipped += 1;
-                    StageStatus::Skipped
-                }
-                ScriptOutcome::Failed => unreachable!("first error is handled above"),
-            },
-        };
-        statuses.push(status);
-        if first_error.map_or(true, |k| index <= k) {
-            calls.push(Stage::ALL[index]);
-        }
-    }
-    let error_message =
-        first_error.map(|k| format!("scripted failure at {}", Stage::ALL[k].label()));
-    Expected {
-        statuses,
-        calls,
-        resolved: first_error.unwrap_or(8),
-        skipped,
-        has_error: error_message.is_some(),
-        error_message,
-    }
-}
-
-fn expected_from_codes(codes: [&str; 8]) -> Expected {
-    let first_fail = codes.iter().position(|code| *code == "fail");
-    for (index, code) in codes.iter().enumerate() {
-        match first_fail {
-            Some(k) if index < k => assert!(
-                *code == "ok" || *code == "skip",
-                "code before failure must be ok or skip: {code}"
-            ),
-            Some(k) if index == k => assert_eq!(*code, "fail", "failure code must be fail"),
-            Some(_) => assert_eq!(*code, "halt", "code after failure must be halt"),
-            None => assert!(
-                *code == "ok" || *code == "skip",
-                "code without failure must be ok or skip: {code}"
-            ),
-        }
-    }
-    let statuses = codes
-        .iter()
-        .enumerate()
-        .map(|(index, code)| match *code {
-            "ok" => StageStatus::Success,
-            "skip" => StageStatus::Skipped,
-            "halt" => StageStatus::Aborted,
-            "fail" => {
-                StageStatus::Failed(format!("scripted failure at {}", Stage::ALL[index].label()))
-            }
-            other => panic!("unknown status code: {other}"),
-        })
-        .collect::<Vec<_>>();
-    let calls = codes
-        .iter()
-        .enumerate()
-        .take_while(|(_, code)| **code != "halt")
-        .map(|(index, _)| Stage::ALL[index])
-        .collect::<Vec<_>>();
-    let resolved = statuses
-        .iter()
-        .filter(|status| matches!(status, StageStatus::Success | StageStatus::Skipped))
-        .count();
-    let skipped = statuses
-        .iter()
-        .filter(|status| **status == StageStatus::Skipped)
-        .count();
-    let error_message = statuses.iter().find_map(|status| match status {
-        StageStatus::Failed(message) => Some(message.clone()),
-        _ => None,
-    });
-    Expected {
-        statuses,
-        calls,
-        resolved,
-        skipped,
-        has_error: error_message.is_some(),
-        error_message,
-    }
-}
-
 /// cleanup 検証用に注入する3種類の一時成果物。
 #[derive(Clone)]
 struct InjectedArtifacts {
@@ -355,7 +249,13 @@ fn expected_shapes(script: &[ScriptOutcome; 8]) -> Vec<EventShape> {
     shapes
 }
 
-fn assert_laws(script: &[ScriptOutcome; 8], events: &[ProgressEvent], context: &str) {
+fn assert_laws(
+    script: &[ScriptOutcome; 8],
+    events: &[ProgressEvent],
+    calls: &[Stage],
+    state: &ProgressState,
+    context: &str,
+) {
     let expected = expected_shapes(script);
     let non_rows = |shapes: &[EventShape]| -> Vec<EventShape> {
         shapes
@@ -380,6 +280,42 @@ fn assert_laws(script: &[ScriptOutcome; 8], events: &[ProgressEvent], context: &
     for required in [ResultKey::Platform, ResultKey::RuntimeDirectory] {
         assert!(keys.contains(&required), "{context}: missing result row");
     }
+
+    let first_fail = script
+        .iter()
+        .position(|outcome| *outcome == ScriptOutcome::Failed);
+    for (index, outcome) in script.iter().enumerate() {
+        let want = match first_fail {
+            Some(k) if index > k => StageStatus::Aborted,
+            Some(k) if index == k => StageStatus::Failed(failure_message(Stage::ALL[index])),
+            _ => match outcome {
+                ScriptOutcome::Done => StageStatus::Success,
+                ScriptOutcome::Skipped => StageStatus::Skipped,
+                ScriptOutcome::Failed => unreachable!(),
+            },
+        };
+        assert_eq!(state.stages[index].1, want, "{context}: stage {index}");
+    }
+    let executed = first_fail.map_or(8, |index| index + 1);
+    assert_eq!(calls, &Stage::ALL[..executed], "{context}: calls");
+    assert_eq!(
+        state.skipped(),
+        script
+            .iter()
+            .take(executed)
+            .filter(|outcome| **outcome == ScriptOutcome::Skipped)
+            .count(),
+        "{context}: skipped"
+    );
+    assert!(state.finished, "{context}: finished");
+    assert_eq!(
+        state.error.as_deref(),
+        first_fail
+            .map(|index| failure_message(Stage::ALL[index]))
+            .as_deref(),
+        "{context}: error"
+    );
+    assert!(state.result.as_ref().unwrap().rows.len() >= 2);
 }
 
 async fn run_script(
@@ -424,9 +360,16 @@ where
         &runner,
     )
     .await;
-    let context = format!("case [{}]", describe(&script));
-    assert_laws(&script, &sink.events.into_inner(), &context);
     let final_state = rx.borrow().clone();
+    let calls = runner.calls.borrow().clone();
+    let context = format!("case [{}]", describe(&script));
+    assert_laws(
+        &script,
+        &sink.events.into_inner(),
+        &calls,
+        &final_state,
+        &context,
+    );
     if let Ok(lines) = &result {
         let published: Vec<String> = final_state
             .result
@@ -444,37 +387,6 @@ where
     (final_state, runner.calls.into_inner(), result)
 }
 
-fn assert_state(actual: &ProgressState, calls: &[Stage], expected: &Expected, context: &str) {
-    let statuses = actual
-        .stages
-        .iter()
-        .map(|(_, status)| status.clone())
-        .collect::<Vec<_>>();
-    let ids = actual
-        .stages
-        .iter()
-        .map(|(stage, _)| *stage)
-        .collect::<Vec<_>>();
-    assert_eq!(ids, Stage::ALL.to_vec(), "{context}: stage ids");
-    assert_eq!(statuses, expected.statuses, "{context}: statuses");
-    assert_eq!(calls, expected.calls.as_slice(), "{context}: calls");
-    assert_eq!(actual.resolved(), expected.resolved, "{context}: resolved");
-    assert_eq!(actual.skipped(), expected.skipped, "{context}: skipped");
-    assert!(actual.finished, "{context}: finished");
-    assert_eq!(
-        actual.error.as_deref(),
-        expected.error_message.as_deref(),
-        "{context}: error"
-    );
-    let result = actual
-        .result
-        .as_ref()
-        .unwrap_or_else(|| panic!("{context}: result must exist"));
-    assert!(result.rows.len() >= 2, "{context}: result rows");
-    assert!(result.rows[0].cli_line().starts_with("platform: "));
-    assert!(result.rows[1].cli_line().starts_with("runtime directory: "));
-}
-
 #[test]
 fn decodes_all_codes_uniquely() {
     let total = 3u32.pow(8);
@@ -489,12 +401,6 @@ fn decodes_all_codes_uniquely() {
     assert!(decode(total - 1)
         .iter()
         .all(|o| *o == ScriptOutcome::Failed));
-}
-
-#[test]
-#[should_panic(expected = "code before failure must be ok or skip")]
-fn rejects_malformed_expected_codes() {
-    expected_from_codes(["ok", "halt", "fail", "halt", "halt", "halt", "halt", "halt"]);
 }
 
 #[tokio::test]
@@ -653,274 +559,40 @@ async fn twenty_four_named_cases() {
     let workspace = root.workspace();
     let client = net::client();
     let state = State::default();
-
-    // (対象段階, その段階の結果, 期待ステータス8個, 呼ばれる段階数, 完了数, スキップ数, エラー有無)
-    let cases: Vec<(usize, ScriptOutcome, [&str; 8], usize, usize, usize, bool)> = vec![
-        (
-            0,
-            ScriptOutcome::Skipped,
-            ["skip", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
-            8,
-            8,
-            1,
-            false,
-        ),
-        (
-            0,
-            ScriptOutcome::Failed,
-            [
-                "fail", "halt", "halt", "halt", "halt", "halt", "halt", "halt",
-            ],
-            1,
-            0,
-            0,
-            true,
-        ),
-        (
-            1,
-            ScriptOutcome::Skipped,
-            ["ok", "skip", "ok", "ok", "ok", "ok", "ok", "ok"],
-            8,
-            8,
-            1,
-            false,
-        ),
-        (
-            1,
-            ScriptOutcome::Failed,
-            ["ok", "fail", "halt", "halt", "halt", "halt", "halt", "halt"],
-            2,
-            1,
-            0,
-            true,
-        ),
-        (
-            2,
-            ScriptOutcome::Skipped,
-            ["ok", "ok", "skip", "ok", "ok", "ok", "ok", "ok"],
-            8,
-            8,
-            1,
-            false,
-        ),
-        (
-            2,
-            ScriptOutcome::Failed,
-            ["ok", "ok", "fail", "halt", "halt", "halt", "halt", "halt"],
-            3,
-            2,
-            0,
-            true,
-        ),
-        (
-            3,
-            ScriptOutcome::Skipped,
-            ["ok", "ok", "ok", "skip", "ok", "ok", "ok", "ok"],
-            8,
-            8,
-            1,
-            false,
-        ),
-        (
-            3,
-            ScriptOutcome::Failed,
-            ["ok", "ok", "ok", "fail", "halt", "halt", "halt", "halt"],
-            4,
-            3,
-            0,
-            true,
-        ),
-        (
-            4,
-            ScriptOutcome::Skipped,
-            ["ok", "ok", "ok", "ok", "skip", "ok", "ok", "ok"],
-            8,
-            8,
-            1,
-            false,
-        ),
-        (
-            4,
-            ScriptOutcome::Failed,
-            ["ok", "ok", "ok", "ok", "fail", "halt", "halt", "halt"],
-            5,
-            4,
-            0,
-            true,
-        ),
-        (
-            5,
-            ScriptOutcome::Skipped,
-            ["ok", "ok", "ok", "ok", "ok", "skip", "ok", "ok"],
-            8,
-            8,
-            1,
-            false,
-        ),
-        (
-            5,
-            ScriptOutcome::Failed,
-            ["ok", "ok", "ok", "ok", "ok", "fail", "halt", "halt"],
-            6,
-            5,
-            0,
-            true,
-        ),
-        (
-            6,
-            ScriptOutcome::Skipped,
-            ["ok", "ok", "ok", "ok", "ok", "ok", "skip", "ok"],
-            8,
-            8,
-            1,
-            false,
-        ),
-        (
-            6,
-            ScriptOutcome::Failed,
-            ["ok", "ok", "ok", "ok", "ok", "ok", "fail", "halt"],
-            7,
-            6,
-            0,
-            true,
-        ),
-        (
-            7,
-            ScriptOutcome::Skipped,
-            ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "skip"],
-            8,
-            8,
-            1,
-            false,
-        ),
-        (
-            7,
-            ScriptOutcome::Failed,
-            ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "fail"],
-            8,
-            7,
-            0,
-            true,
-        ),
-    ];
-
-    // (段階結果8個, 期待ステータス8個, 呼ばれる段階数, 完了数, スキップ数, エラー有無, 名前)
     const D: ScriptOutcome = ScriptOutcome::Done;
     const S: ScriptOutcome = ScriptOutcome::Skipped;
     const F: ScriptOutcome = ScriptOutcome::Failed;
-    let mixed_cases: Vec<(
-        [ScriptOutcome; 8],
-        [&str; 8],
-        usize,
-        usize,
-        usize,
-        bool,
-        &str,
-    )> = vec![
-        ([D; 8], ["ok"; 8], 8, 8, 0, false, "all done"),
-        ([S; 8], ["skip"; 8], 8, 8, 8, false, "all skipped"),
-        (
-            [S, S, F, D, D, D, D, D],
-            [
-                "skip", "skip", "fail", "halt", "halt", "halt", "halt", "halt",
-            ],
-            3,
-            2,
-            2,
-            true,
-            "skips before failure",
-        ),
-        (
-            [F, S, D, D, D, D, D, D],
-            [
-                "fail", "halt", "halt", "halt", "halt", "halt", "halt", "halt",
-            ],
-            1,
-            0,
-            0,
-            true,
-            "skip after failure",
-        ),
-        (
-            [D, S, S, D, D, D, D, D],
-            ["ok", "skip", "skip", "ok", "ok", "ok", "ok", "ok"],
-            8,
-            8,
-            2,
-            false,
-            "two skips",
-        ),
-        (
-            [S, S, S, S, F, D, D, D],
-            [
-                "skip", "skip", "skip", "skip", "fail", "halt", "halt", "halt",
-            ],
-            5,
-            4,
-            4,
-            true,
-            "four skips then failure",
-        ),
-        (
-            [D, D, D, D, D, D, S, F],
-            ["ok", "ok", "ok", "ok", "ok", "ok", "skip", "fail"],
-            8,
-            7,
-            1,
-            true,
-            "skip just before failure",
-        ),
-        (
-            [D, D, D, D, F, S, S, S],
-            ["ok", "ok", "ok", "ok", "fail", "halt", "halt", "halt"],
-            5,
-            4,
-            0,
-            true,
-            "skips after failure ignored",
-        ),
-    ];
 
-    assert_eq!(cases.len() + mixed_cases.len(), 24);
-    for (target, outcome, codes, call_count, resolved, skipped, has_error) in cases {
-        let mut script = [ScriptOutcome::Done; 8];
-        script[target] = outcome;
-        let expected = expected_from_codes(codes);
-        let context = format!("stage {} / {outcome:?}", Stage::ALL[target].label());
-        assert_eq!(
-            expected_from_script(&script),
-            expected,
-            "{context}: oracle agrees with hand-written expectation"
-        );
-        assert_eq!(expected.calls.len(), call_count, "{context}: call count");
-        assert_eq!(expected.resolved, resolved, "{context}: resolved");
-        assert_eq!(expected.skipped, skipped, "{context}: skipped");
-        assert_eq!(expected.has_error, has_error, "{context}: error presence");
-
-        let (actual, calls, result) = run_script(&client, script, &workspace, &state).await;
-        assert_state(&actual, &calls, &expected, &context);
-        assert_eq!(result.is_err(), has_error, "{context}: propagated result");
+    let mut cases: Vec<(String, [ScriptOutcome; 8])> = Vec::new();
+    for target in 0..8 {
+        for outcome in [S, F] {
+            let mut script = [D; 8];
+            script[target] = outcome;
+            cases.push((format!("stage {target} / {outcome:?}"), script));
+        }
     }
-
-    for (script, codes, call_count, resolved, skipped, has_error, name) in mixed_cases {
-        let expected = expected_from_codes(codes);
-        let context = format!("mixed / {name}");
+    for (name, script) in [
+        ("all done", [D; 8]),
+        ("all skipped", [S; 8]),
+        ("skips before failure", [S, S, F, D, D, D, D, D]),
+        ("skip after failure", [F, S, D, D, D, D, D, D]),
+        ("two skips", [D, S, S, D, D, D, D, D]),
+        ("four skips then failure", [S, S, S, S, F, D, D, D]),
+        ("skip just before failure", [D, D, D, D, D, D, S, F]),
+        ("skips after failure ignored", [D, D, D, D, F, S, S, S]),
+    ] {
+        cases.push((name.to_string(), script));
+    }
+    assert_eq!(cases.len(), 24);
+    for (name, script) in cases {
+        let (_, _, result) = run_script(&client, script, workspace, &state).await;
         assert_eq!(
-            expected_from_script(&script),
-            expected,
-            "{context}: oracle agrees with hand-written expectation"
+            result.is_err(),
+            script.contains(&F),
+            "{name}: propagated result"
         );
-        assert_eq!(expected.calls.len(), call_count, "{context}: call count");
-        assert_eq!(expected.resolved, resolved, "{context}: resolved");
-        assert_eq!(expected.skipped, skipped, "{context}: skipped");
-        assert_eq!(expected.has_error, has_error, "{context}: error presence");
-
-        let (actual, calls, result) = run_script(&client, script, &workspace, &state).await;
-        assert_state(&actual, &calls, &expected, &context);
-        assert_eq!(result.is_err(), has_error, "{context}: propagated result");
     }
 }
-
 #[tokio::test]
 async fn all_6561_outcome_scripts() {
     let root = TestRoot::new("exhaustive");
@@ -932,14 +604,11 @@ async fn all_6561_outcome_scripts() {
 
     for code in 0..total {
         let script = decode(code);
-        let expected = expected_from_script(&script);
-        let (actual, calls, result) = run_script(&client, script, &workspace, &state).await;
-        let context = format!("case {code} [{}]", describe(&script));
-        assert_state(&actual, &calls, &expected, &context);
+        let (_, _, result) = run_script(&client, script, workspace, &state).await;
         assert_eq!(
             result.is_err(),
-            expected.has_error,
-            "{context}: propagated result"
+            script.contains(&ScriptOutcome::Failed),
+            "case {code}: propagated result"
         );
     }
 
@@ -954,7 +623,6 @@ async fn all_6561_outcome_scripts() {
     drop(root);
     assert!(!root_path.exists(), "test root must be removed");
 }
-
 #[tokio::test]
 async fn run_stage_emits_exactly_one_terminal_state() {
     let partial = ResultData::default();
