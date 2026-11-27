@@ -1,5 +1,6 @@
 use super::*;
 use crate::net::DownloadedFile;
+use crate::progress::{EventShape, EventSink, ProgressEvent, ResultKey, StageStatus};
 use crate::state::State;
 use crate::versions::{Tool, VersionLine};
 use std::cell::{Cell, RefCell};
@@ -253,32 +254,6 @@ fn expected_from_codes(codes: [&str; 8]) -> Expected {
     }
 }
 
-/// 各段階の操作開始時点の状態を同期して記録する runner。
-/// `watch` は更新を畳み込むため、購読タスクではなく操作側で snapshot を取る。
-struct ObservingRunner<'a, F> {
-    script: F,
-    rx: &'a watch::Receiver<ProgressState>,
-    snapshots: &'a RefCell<Vec<ProgressState>>,
-}
-
-impl<F> StageRunner for ObservingRunner<'_, F>
-where
-    F: Fn(Stage) -> Result<Outcome>,
-{
-    fn run<'a>(
-        &'a self,
-        stage: Stage,
-        _plan: &'a BootstrapPlan,
-        _ctx: &'a mut BootstrapContext,
-        _now: OffsetDateTime,
-    ) -> impl Future<Output = Result<Outcome>> + 'a {
-        async move {
-            self.snapshots.borrow_mut().push(self.rx.borrow().clone());
-            (self.script)(stage)
-        }
-    }
-}
-
 /// cleanup 検証用に注入する3種類の一時成果物。
 #[derive(Clone)]
 struct InjectedArtifacts {
@@ -323,6 +298,90 @@ impl InjectedArtifacts {
     }
 }
 
+/// イベントを記録しつつ watch へ適用する sink。旧 state 検証と新 event 検証を同時に走らせる。
+struct TestSink<'a> {
+    watch: &'a watch::Sender<ProgressState>,
+    events: RefCell<Vec<ProgressEvent>>,
+}
+
+impl EventSink for TestSink<'_> {
+    fn emit(&self, event: ProgressEvent) {
+        self.events.borrow_mut().push(event.clone());
+        self.watch.emit(event);
+    }
+}
+
+fn failure_message(stage: Stage) -> String {
+    format!("scripted failure at {}", stage.label())
+}
+
+/// 入力スクリプトだけから期待イベント列を導く。production の状態機械を参照しない。
+fn expected_shapes(script: &[ScriptOutcome; 8]) -> Vec<EventShape> {
+    let first_fail = script
+        .iter()
+        .position(|outcome| *outcome == ScriptOutcome::Failed);
+    let mut shapes = vec![EventShape::PhaseStarted(Phase::Bootstrap)];
+    let limit = first_fail.unwrap_or(8);
+    for index in 0..limit {
+        let stage = Stage::ALL[index];
+        shapes.push(EventShape::StepStarted(stage));
+        let completion = match script[index] {
+            ScriptOutcome::Done => Completion::Success,
+            ScriptOutcome::Skipped => Completion::Skipped,
+            ScriptOutcome::Failed => unreachable!(),
+        };
+        shapes.push(EventShape::StepCompleted(stage, completion));
+    }
+    match first_fail {
+        Some(index) => {
+            let stage = Stage::ALL[index];
+            let message = failure_message(stage);
+            shapes.push(EventShape::StepStarted(stage));
+            shapes.push(EventShape::StepCompleted(
+                stage,
+                Completion::Failed(message.clone()),
+            ));
+            shapes.push(EventShape::Failed(Phase::Bootstrap, message));
+            for rest in Stage::ALL.iter().skip(index + 1) {
+                shapes.push(EventShape::StepCompleted(*rest, Completion::Aborted));
+            }
+            shapes.push(EventShape::Finished);
+        }
+        None => {
+            shapes.push(EventShape::PhaseCompleted(Phase::Bootstrap));
+            shapes.push(EventShape::Finished);
+        }
+    }
+    shapes
+}
+
+fn assert_laws(script: &[ScriptOutcome; 8], events: &[ProgressEvent], context: &str) {
+    let expected = expected_shapes(script);
+    let non_rows = |shapes: &[EventShape]| -> Vec<EventShape> {
+        shapes
+            .iter()
+            .filter(|shape| !matches!(shape, EventShape::ResultRow(_)))
+            .cloned()
+            .collect()
+    };
+    let actual: Vec<EventShape> = events.iter().map(ProgressEvent::shape).collect();
+    assert_eq!(
+        non_rows(&actual),
+        non_rows(&expected),
+        "{context}: event sequence"
+    );
+    let keys: Vec<ResultKey> = events
+        .iter()
+        .filter_map(|event| match event {
+            ProgressEvent::ResultRow { row } => Some(row.key),
+            _ => None,
+        })
+        .collect();
+    for required in [ResultKey::Platform, ResultKey::RuntimeDirectory] {
+        assert!(keys.contains(&required), "{context}: missing result row");
+    }
+}
+
 async fn run_script(
     client: &reqwest::Client,
     script: [ScriptOutcome; 8],
@@ -353,14 +412,20 @@ where
         setup,
     );
     let (tx, rx) = watch::channel(ProgressState::default());
+    let sink = TestSink {
+        watch: &tx,
+        events: RefCell::new(Vec::new()),
+    };
     let result = orchestrate_with(
-        tx,
+        &sink,
         workspace.clone(),
         state.clone(),
         client.clone(),
         &runner,
     )
     .await;
+    let context = format!("case [{}]", describe(&script));
+    assert_laws(&script, &sink.events.into_inner(), &context);
     let final_state = rx.borrow().clone();
     if let Ok(lines) = &result {
         let published: Vec<String> = final_state
@@ -377,37 +442,6 @@ where
         );
     }
     (final_state, runner.calls.into_inner(), result)
-}
-
-async fn collect_transitions(
-    client: &reqwest::Client,
-    script: [ScriptOutcome; 8],
-    workspace: &Workspace,
-    state: &State,
-) -> Vec<ProgressState> {
-    let (tx, rx) = watch::channel(ProgressState::default());
-    let snapshots = RefCell::new(Vec::new());
-    let runner = ObservingRunner {
-        script: move |stage| {
-            let index = Stage::ALL
-                .iter()
-                .position(|candidate| *candidate == stage)
-                .expect("stage must be registered");
-            script[index].result(stage)
-        },
-        rx: &rx,
-        snapshots: &snapshots,
-    };
-    let _ = orchestrate_with(
-        tx,
-        workspace.clone(),
-        state.clone(),
-        client.clone(),
-        &runner,
-    )
-    .await;
-    snapshots.borrow_mut().push(rx.borrow().clone());
-    snapshots.into_inner()
 }
 
 fn assert_state(actual: &ProgressState, calls: &[Stage], expected: &Expected, context: &str) {
@@ -558,51 +592,59 @@ async fn stages_publish_running_then_terminal() {
     let mut script = [ScriptOutcome::Done; 8];
     script[2] = ScriptOutcome::Failed;
 
-    let snapshots = collect_transitions(&client, script, workspace, &State::default()).await;
-    assert_eq!(
-        snapshots.len(),
-        4,
-        "3 operation starts plus the final state"
-    );
-
-    for (index, snapshot) in snapshots.iter().enumerate().take(3) {
-        assert_eq!(
-            snapshot.stages[index].1,
-            StageStatus::Running,
-            "stage {index} must be running at operation start"
-        );
-        assert!(
-            snapshot.stages[..index]
+    let runner = ScriptedRunner::with_setup(
+        move |stage| {
+            let index = Stage::ALL
                 .iter()
-                .all(|(_, status)| matches!(status, StageStatus::Success | StageStatus::Skipped)),
-            "earlier stages must be terminal at stage {index}"
-        );
-    }
+                .position(|candidate| *candidate == stage)
+                .expect("stage must be registered");
+            script[index].result(stage)
+        },
+        (),
+    );
+    let (tx, _rx) = watch::channel(ProgressState::default());
+    let sink = TestSink {
+        watch: &tx,
+        events: RefCell::new(Vec::new()),
+    };
+    let _ = orchestrate_with(
+        &sink,
+        workspace.clone(),
+        State::default(),
+        client.clone(),
+        &runner,
+    )
+    .await;
+    let events = sink.events.into_inner();
 
-    let final_state = snapshots.last().unwrap();
-    assert!(final_state.stages[..2]
-        .iter()
-        .all(|(_, status)| *status == StageStatus::Success));
-    assert!(matches!(final_state.stages[2].1, StageStatus::Failed(_)));
-    assert!(final_state.stages[3..]
-        .iter()
-        .all(|(_, status)| *status == StageStatus::Aborted));
-    assert!(final_state.finished);
-
-    for pair in snapshots.windows(2) {
-        for (index, (before, after)) in pair[0].stages.iter().zip(&pair[1].stages).enumerate() {
-            assert!(
-                !matches!(
-                    before.1,
-                    StageStatus::Success
-                        | StageStatus::Skipped
-                        | StageStatus::Failed(_)
-                        | StageStatus::Aborted
-                ) || after.1 != StageStatus::Running,
-                "stage {index} regressed to running after terminal"
-            );
-        }
+    for (index, stage) in Stage::ALL.iter().enumerate().take(3) {
+        let starts = events
+            .iter()
+            .filter(
+                |event| matches!(event, ProgressEvent::StepStarted { stage: s, .. } if s == stage),
+            )
+            .count();
+        let terminals = events
+            .iter()
+            .filter(|event| matches!(event, ProgressEvent::StepCompleted { stage: s, .. } if s == stage))
+            .count();
+        assert_eq!(starts, 1, "stage {index} started exactly once");
+        assert_eq!(terminals, 1, "stage {index} terminal exactly once");
+        let start = events
+            .iter()
+            .position(
+                |event| matches!(event, ProgressEvent::StepStarted { stage: s, .. } if s == stage),
+            )
+            .unwrap();
+        let terminal = events
+            .iter()
+            .position(|event| matches!(event, ProgressEvent::StepCompleted { stage: s, .. } if s == stage))
+            .unwrap();
+        assert!(start < terminal, "stage {index}: start precedes terminal");
     }
+    assert!(!events.iter().any(
+        |event| matches!(event, ProgressEvent::StepStarted { stage, .. } if *stage == Stage::ALL[3])
+    ), "no stage starts after failure");
 }
 
 #[tokio::test]

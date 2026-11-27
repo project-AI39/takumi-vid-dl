@@ -34,6 +34,53 @@ fn result_row_drops_copyright_only_for_ffmpeg_family() {
 }
 
 #[test]
+fn apply_runs_start_then_terminal_and_keeps_partial_result() {
+    let mut state = ProgressState::default();
+    state.apply(ProgressEvent::StepStarted {
+        phase: Phase::Bootstrap,
+        stage: Stage::OsDetection,
+    });
+    assert_eq!(state.stages[0].1, StageStatus::Running);
+    state.apply(ProgressEvent::StepCompleted {
+        phase: Phase::Bootstrap,
+        stage: Stage::OsDetection,
+        completion: Completion::Success,
+    });
+    assert_eq!(state.stages[0].1, StageStatus::Success);
+    state.apply(ProgressEvent::StepStarted {
+        phase: Phase::Bootstrap,
+        stage: Stage::RuntimeDownload,
+    });
+    state.apply(ProgressEvent::StepCompleted {
+        phase: Phase::Bootstrap,
+        stage: Stage::RuntimeDownload,
+        completion: Completion::Failed("boom".into()),
+    });
+    state.apply(ProgressEvent::StepCompleted {
+        phase: Phase::Bootstrap,
+        stage: Stage::RuntimeChecksum,
+        completion: Completion::Aborted,
+    });
+    state.apply(ProgressEvent::ResultRow {
+        row: ResultRow {
+            key: ResultKey::Platform,
+            value: "windows-x64".into(),
+        },
+    });
+    state.apply(ProgressEvent::Failed {
+        phase: Phase::Bootstrap,
+        message: "boom".into(),
+    });
+    state.apply(ProgressEvent::Finished {
+        elapsed: Duration::from_millis(5),
+    });
+    assert!(state.finished);
+    assert_eq!(state.error.as_deref(), Some("boom"));
+    assert_eq!(state.result.as_ref().unwrap().rows.len(), 1);
+    assert_eq!(state.stages[2].1, StageStatus::Aborted);
+}
+
+#[test]
 fn stage_all_has_eight_stages_including_install() {
     assert_eq!(Stage::ALL.len(), 8);
     assert!(Stage::ALL.contains(&Stage::YtdlpInstall));

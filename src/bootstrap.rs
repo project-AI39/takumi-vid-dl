@@ -11,7 +11,8 @@ use crate::integrity::{AggregateManifest, ToolVersions};
 use crate::net::{self, DownloadedFile};
 use crate::platform;
 use crate::progress::{
-    Outcome, ProgressState, ResultData, ResultKey, ResultRow, Stage, StageStatus,
+    Completion, EventSink, Outcome, Phase, ProgressEvent, ProgressState, ResultData, ResultKey,
+    ResultRow, Stage,
 };
 use crate::state::{self, Component, State};
 use crate::ui;
@@ -113,7 +114,7 @@ async fn orchestrate(
     workspace: Workspace,
     state: State,
 ) -> Result<Vec<String>> {
-    orchestrate_with(tx, workspace, state, net::client(), &RealRunner).await
+    orchestrate_with(&tx, workspace, state, net::client(), &RealRunner).await
 }
 
 /// 各段階の実行手段。本番は `Stage::execute`、テストは結果だけを返す実装を渡す。
@@ -141,8 +142,8 @@ impl StageRunner for RealRunner {
     }
 }
 
-async fn orchestrate_with<R: StageRunner>(
-    tx: watch::Sender<ProgressState>,
+async fn orchestrate_with<S: EventSink, R: StageRunner>(
+    sink: &S,
     workspace: Workspace,
     state: State,
     client: reqwest::Client,
@@ -153,6 +154,9 @@ async fn orchestrate_with<R: StageRunner>(
     let plan = BootstrapPlan::compute(&state, now);
     let mut ctx = BootstrapContext::new(state, workspace, client);
 
+    sink.emit(ProgressEvent::PhaseStarted {
+        phase: Phase::Bootstrap,
+    });
     let outcome = async {
         for stage in Stage::ALL {
             let partial = ResultData {
@@ -160,7 +164,7 @@ async fn orchestrate_with<R: StageRunner>(
                 elapsed: started.elapsed(),
             };
             let operation = runner.run(stage, &plan, &mut ctx, now);
-            run_stage(&tx, stage, operation, partial).await?;
+            run_stage(sink, stage, operation, partial).await?;
         }
         Ok(result_rows(&ctx))
     }
@@ -171,19 +175,24 @@ async fn orchestrate_with<R: StageRunner>(
 
     match &outcome {
         Ok(rows) => {
-            let result = ResultData {
-                rows: rows.clone(),
+            for row in rows.clone() {
+                sink.emit(ProgressEvent::ResultRow { row });
+            }
+            sink.emit(ProgressEvent::PhaseCompleted {
+                phase: Phase::Bootstrap,
                 elapsed: started.elapsed(),
-            };
-            tx.send_modify(|state| state.finish_success(result));
+            });
+            sink.emit(ProgressEvent::Finished {
+                elapsed: started.elapsed(),
+            });
         }
         Err(_) => {} // run_stage が失敗状態と部分 Result を公開済み
     }
     outcome.map(|rows| rows.iter().map(ResultRow::cli_line).collect())
 }
 
-async fn run_stage<F>(
-    tx: &watch::Sender<ProgressState>,
+async fn run_stage<S: EventSink, F>(
+    sink: &S,
     stage: Stage,
     operation: F,
     partial: ResultData,
@@ -191,17 +200,49 @@ async fn run_stage<F>(
 where
     F: Future<Output = Result<Outcome>>,
 {
-    tx.send_modify(|state| state.set(stage, StageStatus::Running));
+    sink.emit(ProgressEvent::StepStarted {
+        phase: Phase::Bootstrap,
+        stage,
+    });
     let outcome = operation.await;
     match &outcome {
-        Ok(Outcome::Done) => tx.send_modify(|state| state.set(stage, StageStatus::Success)),
-        Ok(Outcome::Skipped) => tx.send_modify(|state| state.set(stage, StageStatus::Skipped)),
+        Ok(Outcome::Done) => sink.emit(ProgressEvent::StepCompleted {
+            phase: Phase::Bootstrap,
+            stage,
+            completion: Completion::Success,
+        }),
+        Ok(Outcome::Skipped) => sink.emit(ProgressEvent::StepCompleted {
+            phase: Phase::Bootstrap,
+            stage,
+            completion: Completion::Skipped,
+        }),
         Err(error) => {
             let message = error.to_string();
-            tx.send_modify(|state| {
-                state.set(stage, StageStatus::Failed(message.clone()));
-                state.abort_pending();
-                state.finish_error(message, partial);
+            sink.emit(ProgressEvent::StepCompleted {
+                phase: Phase::Bootstrap,
+                stage,
+                completion: Completion::Failed(message.clone()),
+            });
+            for row in partial.rows {
+                sink.emit(ProgressEvent::ResultRow { row });
+            }
+            sink.emit(ProgressEvent::Failed {
+                phase: Phase::Bootstrap,
+                message,
+            });
+            let index = Stage::ALL
+                .iter()
+                .position(|candidate| *candidate == stage)
+                .expect("stage must be registered");
+            for rest in Stage::ALL.iter().skip(index + 1) {
+                sink.emit(ProgressEvent::StepCompleted {
+                    phase: Phase::Bootstrap,
+                    stage: *rest,
+                    completion: Completion::Aborted,
+                });
+            }
+            sink.emit(ProgressEvent::Finished {
+                elapsed: partial.elapsed,
             });
         }
     }

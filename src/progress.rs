@@ -85,7 +85,7 @@ impl ResultKey {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResultRow {
     pub key: ResultKey,
     pub value: String,
@@ -114,6 +114,82 @@ pub struct ResultData {
     pub elapsed: Duration,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Phase {
+    Bootstrap,
+    Download,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Completion {
+    Success,
+    Skipped,
+    Aborted,
+    Failed(String),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ProgressEvent {
+    PhaseStarted {
+        phase: Phase,
+    },
+    StepStarted {
+        phase: Phase,
+        stage: Stage,
+    },
+    StepCompleted {
+        phase: Phase,
+        stage: Stage,
+        completion: Completion,
+    },
+    ResultRow {
+        row: ResultRow,
+    },
+    PhaseCompleted {
+        phase: Phase,
+        elapsed: Duration,
+    },
+    Failed {
+        phase: Phase,
+        message: String,
+    },
+    Finished {
+        elapsed: Duration,
+    },
+}
+
+/// 実行ごとに変わる値を落とした比較用の形。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum EventShape {
+    PhaseStarted(Phase),
+    StepStarted(Stage),
+    StepCompleted(Stage, Completion),
+    ResultRow(ResultKey),
+    PhaseCompleted(Phase),
+    Failed(Phase, String),
+    Finished,
+}
+
+impl ProgressEvent {
+    pub fn shape(&self) -> EventShape {
+        match self {
+            Self::PhaseStarted { phase } => EventShape::PhaseStarted(*phase),
+            Self::StepStarted { stage, .. } => EventShape::StepStarted(*stage),
+            Self::StepCompleted {
+                stage, completion, ..
+            } => EventShape::StepCompleted(*stage, completion.clone()),
+            Self::ResultRow { row } => EventShape::ResultRow(row.key),
+            Self::PhaseCompleted { phase, .. } => EventShape::PhaseCompleted(*phase),
+            Self::Failed { phase, message } => EventShape::Failed(*phase, message.clone()),
+            Self::Finished { .. } => EventShape::Finished,
+        }
+    }
+}
+
+pub trait EventSink {
+    fn emit(&self, event: ProgressEvent);
+}
+
 #[derive(Clone, Debug)]
 pub struct ProgressState {
     pub stages: Vec<(Stage, StageStatus)>,
@@ -136,7 +212,46 @@ impl Default for ProgressState {
     }
 }
 
+impl EventSink for tokio::sync::watch::Sender<ProgressState> {
+    fn emit(&self, event: ProgressEvent) {
+        self.send_modify(|state| state.apply(event));
+    }
+}
+
 impl ProgressState {
+    /// イベントから状態を導く唯一の更新経路。
+    pub fn apply(&mut self, event: ProgressEvent) {
+        match event {
+            ProgressEvent::PhaseStarted { .. } | ProgressEvent::PhaseCompleted { .. } => {}
+            ProgressEvent::StepStarted { stage, .. } => {
+                self.set(stage, StageStatus::Running);
+            }
+            ProgressEvent::StepCompleted {
+                stage, completion, ..
+            } => {
+                let status = match completion {
+                    Completion::Success => StageStatus::Success,
+                    Completion::Skipped => StageStatus::Skipped,
+                    Completion::Aborted => StageStatus::Aborted,
+                    Completion::Failed(message) => StageStatus::Failed(message),
+                };
+                self.set(stage, status);
+            }
+            ProgressEvent::ResultRow { row } => {
+                let result = self.result.get_or_insert_with(|| ResultData::default());
+                result.rows.push(row);
+            }
+            ProgressEvent::Failed { message, .. } => {
+                self.error = Some(message);
+            }
+            ProgressEvent::Finished { elapsed } => {
+                let result = self.result.get_or_insert_with(|| ResultData::default());
+                result.elapsed = elapsed;
+                self.finished = true;
+            }
+        }
+    }
+
     pub fn set(&mut self, stage: Stage, status: StageStatus) {
         if let Some(entry) = self.stages.iter_mut().find(|(id, _)| *id == stage) {
             entry.1 = status;
