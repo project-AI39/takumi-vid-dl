@@ -41,10 +41,44 @@ async fn orchestrate(
     preflight: Preflight,
     state: State,
 ) -> Result<Vec<String>> {
+    orchestrate_with(tx, preflight, state, http::client(), &RealRunner).await
+}
+
+/// 各段階の実行手段。本番は `Stage::execute`、テストは結果だけを返す実装を渡す。
+trait StageRunner {
+    fn run<'a>(
+        &'a self,
+        stage: Stage,
+        plan: &'a BootstrapPlan,
+        ctx: &'a mut BootstrapContext,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Outcome>> + 'a;
+}
+
+struct RealRunner;
+
+impl StageRunner for RealRunner {
+    fn run<'a>(
+        &'a self,
+        stage: Stage,
+        plan: &'a BootstrapPlan,
+        ctx: &'a mut BootstrapContext,
+        now: OffsetDateTime,
+    ) -> impl Future<Output = Result<Outcome>> + 'a {
+        Stage::execute(stage, plan, ctx, now)
+    }
+}
+
+async fn orchestrate_with<R: StageRunner>(
+    tx: watch::Sender<ProgressState>,
+    preflight: Preflight,
+    state: State,
+    client: reqwest::Client,
+    runner: &R,
+) -> Result<Vec<String>> {
     let started = Instant::now();
     let now = OffsetDateTime::now_utc();
     let plan = BootstrapPlan::compute(&state, now);
-    let client = http::client();
     let mut ctx = BootstrapContext::new(state, preflight, client);
 
     let outcome = async {
@@ -53,7 +87,7 @@ async fn orchestrate(
                 lines: result_lines(&ctx),
                 elapsed: started.elapsed(),
             };
-            let operation = Stage::execute(stage, &plan, &mut ctx, now);
+            let operation = runner.run(stage, &plan, &mut ctx, now);
             run_stage(&tx, stage, operation, partial).await?;
         }
         Ok(result_lines(&ctx))
@@ -248,6 +282,596 @@ async fn cleanup(ctx: &BootstrapContext) {
 mod tests {
     use super::*;
     use crate::state::State;
+    use std::cell::RefCell;
+
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    enum ScriptOutcome {
+        Done,
+        Skipped,
+        Failed,
+    }
+
+    impl ScriptOutcome {
+        fn result(self, stage: Stage) -> Result<Outcome> {
+            match self {
+                Self::Done => Ok(Outcome::Done),
+                Self::Skipped => Ok(Outcome::Skipped),
+                Self::Failed => Err(anyhow::anyhow!("scripted failure at {}", stage.label())),
+            }
+        }
+    }
+
+    /// 段階を実際に実行せず、注入された結果だけを返すテスト用 runner。
+    struct ScriptedRunner<F> {
+        script: F,
+        calls: RefCell<Vec<Stage>>,
+    }
+
+    impl<F> ScriptedRunner<F>
+    where
+        F: Fn(Stage) -> Result<Outcome>,
+    {
+        fn new(script: F) -> Self {
+            Self {
+                script,
+                calls: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl<F> StageRunner for ScriptedRunner<F>
+    where
+        F: Fn(Stage) -> Result<Outcome>,
+    {
+        fn run<'a>(
+            &'a self,
+            stage: Stage,
+            _plan: &'a BootstrapPlan,
+            _ctx: &'a mut BootstrapContext,
+            _now: OffsetDateTime,
+        ) -> impl Future<Output = Result<Outcome>> + 'a {
+            async move {
+                self.calls.borrow_mut().push(stage);
+                (self.script)(stage)
+            }
+        }
+    }
+
+    /// テスト用の preflight を保持し、panic を含む終了時に必ずルートを削除する。
+    struct TestRoot(Preflight);
+
+    impl TestRoot {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "bootstrap-outcome-matrix-{name}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            Self(preflight::check(&root, platform::detect().unwrap()).unwrap())
+        }
+
+        fn preflight(&self) -> &Preflight {
+            &self.0
+        }
+    }
+
+    impl Drop for TestRoot {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0.root);
+        }
+    }
+
+    fn decode(code: u32) -> [ScriptOutcome; 8] {
+        let mut rest = code;
+        let mut script = [ScriptOutcome::Done; 8];
+        for slot in script.iter_mut() {
+            *slot = match rest % 3 {
+                0 => ScriptOutcome::Done,
+                1 => ScriptOutcome::Skipped,
+                _ => ScriptOutcome::Failed,
+            };
+            rest /= 3;
+        }
+        assert_eq!(rest, 0, "code is outside 0..3^8");
+        script
+    }
+
+    fn encode(script: &[ScriptOutcome; 8]) -> u32 {
+        let mut code = 0u32;
+        for outcome in script.iter().rev() {
+            let digit = match outcome {
+                ScriptOutcome::Done => 0,
+                ScriptOutcome::Skipped => 1,
+                ScriptOutcome::Failed => 2,
+            };
+            code = code * 3 + digit;
+        }
+        code
+    }
+
+    fn describe(script: &[ScriptOutcome; 8]) -> String {
+        script
+            .iter()
+            .map(|outcome| match outcome {
+                ScriptOutcome::Done => 'D',
+                ScriptOutcome::Skipped => 'S',
+                ScriptOutcome::Failed => 'F',
+            })
+            .collect()
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct Expected {
+        statuses: Vec<StageStatus>,
+        calls: Vec<Stage>,
+        resolved: usize,
+        skipped: usize,
+        has_error: bool,
+        error_message: Option<String>,
+    }
+
+    fn expected_from_script(script: &[ScriptOutcome; 8]) -> Expected {
+        let first_error = script
+            .iter()
+            .position(|outcome| *outcome == ScriptOutcome::Failed);
+        let mut statuses = Vec::new();
+        let mut calls = Vec::new();
+        let mut skipped = 0usize;
+        for (index, outcome) in script.iter().enumerate() {
+            let status = match first_error {
+                Some(k) if index > k => StageStatus::Aborted,
+                Some(k) if index == k => StageStatus::Failed(format!(
+                    "scripted failure at {}",
+                    Stage::ALL[index].label()
+                )),
+                _ => match outcome {
+                    ScriptOutcome::Done => StageStatus::Success,
+                    ScriptOutcome::Skipped => {
+                        skipped += 1;
+                        StageStatus::Skipped
+                    }
+                    ScriptOutcome::Failed => unreachable!("first error is handled above"),
+                },
+            };
+            statuses.push(status);
+            if first_error.map_or(true, |k| index <= k) {
+                calls.push(Stage::ALL[index]);
+            }
+        }
+        let error_message =
+            first_error.map(|k| format!("scripted failure at {}", Stage::ALL[k].label()));
+        Expected {
+            statuses,
+            calls,
+            resolved: first_error.unwrap_or(8),
+            skipped,
+            has_error: error_message.is_some(),
+            error_message,
+        }
+    }
+
+    fn expected_from_codes(codes: [&str; 8]) -> Expected {
+        let statuses = codes
+            .iter()
+            .enumerate()
+            .map(|(index, code)| match *code {
+                "ok" => StageStatus::Success,
+                "skip" => StageStatus::Skipped,
+                "halt" => StageStatus::Aborted,
+                "fail" => StageStatus::Failed(format!(
+                    "scripted failure at {}",
+                    Stage::ALL[index].label()
+                )),
+                other => panic!("unknown status code: {other}"),
+            })
+            .collect::<Vec<_>>();
+        let calls = codes
+            .iter()
+            .enumerate()
+            .take_while(|(_, code)| **code != "halt")
+            .map(|(index, _)| Stage::ALL[index])
+            .collect::<Vec<_>>();
+        let resolved = statuses
+            .iter()
+            .filter(|status| matches!(status, StageStatus::Success | StageStatus::Skipped))
+            .count();
+        let skipped = statuses
+            .iter()
+            .filter(|status| **status == StageStatus::Skipped)
+            .count();
+        let error_message = statuses.iter().find_map(|status| match status {
+            StageStatus::Failed(message) => Some(message.clone()),
+            _ => None,
+        });
+        Expected {
+            statuses,
+            calls,
+            resolved,
+            skipped,
+            has_error: error_message.is_some(),
+            error_message,
+        }
+    }
+
+    async fn run_script(
+        client: &reqwest::Client,
+        script: [ScriptOutcome; 8],
+        preflight: &Preflight,
+        state: &State,
+    ) -> (ProgressState, Vec<Stage>, Result<Vec<String>>) {
+        let runner = ScriptedRunner::new(move |stage| {
+            let index = Stage::ALL
+                .iter()
+                .position(|candidate| *candidate == stage)
+                .expect("stage must be registered");
+            script[index].result(stage)
+        });
+        let (tx, rx) = watch::channel(ProgressState::default());
+        let result = orchestrate_with(
+            tx,
+            preflight.clone(),
+            state.clone(),
+            client.clone(),
+            &runner,
+        )
+        .await;
+        let final_state = rx.borrow().clone();
+        (final_state, runner.calls.into_inner(), result)
+    }
+
+    fn assert_state(actual: &ProgressState, calls: &[Stage], expected: &Expected, context: &str) {
+        let statuses = actual
+            .stages
+            .iter()
+            .map(|(_, status)| status.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(statuses, expected.statuses, "{context}: statuses");
+        assert_eq!(calls, expected.calls.as_slice(), "{context}: calls");
+        assert_eq!(actual.resolved(), expected.resolved, "{context}: resolved");
+        assert_eq!(actual.skipped(), expected.skipped, "{context}: skipped");
+        assert!(actual.finished, "{context}: finished");
+        assert_eq!(
+            actual.error.as_deref(),
+            expected.error_message.as_deref(),
+            "{context}: error"
+        );
+        let result = actual
+            .result
+            .as_ref()
+            .unwrap_or_else(|| panic!("{context}: result must exist"));
+        assert!(result.lines.len() >= 2, "{context}: result lines");
+        assert!(
+            result.lines[0].starts_with("platform: "),
+            "{context}: platform line"
+        );
+        assert!(
+            result.lines[1].starts_with("runtime directory: "),
+            "{context}: runtime directory line"
+        );
+    }
+
+    #[test]
+    fn decodes_all_codes_uniquely() {
+        let total = 3u32.pow(8);
+        let mut seen = std::collections::HashSet::new();
+        for code in 0..total {
+            let script = decode(code);
+            assert!(seen.insert(script), "duplicate script for code {code}");
+            assert_eq!(encode(&script), code, "round trip for code {code}");
+        }
+        assert_eq!(seen.len(), 6561);
+        assert!(decode(0).iter().all(|o| *o == ScriptOutcome::Done));
+        assert!(decode(total - 1)
+            .iter()
+            .all(|o| *o == ScriptOutcome::Failed));
+    }
+
+    #[tokio::test]
+    async fn scripted_runner_runs_without_io() {
+        let root = TestRoot::new("scripted");
+        let preflight = root.preflight();
+        let client = http::client();
+        let (actual, calls, result) = run_script(
+            &client,
+            [ScriptOutcome::Done; 8],
+            &preflight,
+            &State::default(),
+        )
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(calls, Stage::ALL.to_vec());
+        assert_eq!(actual.resolved(), 8);
+        assert_eq!(
+            std::fs::read_dir(&preflight.temp_root).unwrap().count(),
+            0,
+            "temporary directory must stay empty"
+        );
+    }
+
+    #[tokio::test]
+    async fn twenty_four_named_cases() {
+        let root = TestRoot::new("named");
+        let preflight = root.preflight();
+        let client = http::client();
+        let state = State::default();
+
+        // (対象段階, その段階の結果, 期待ステータス8個, 呼ばれる段階数, 完了数, スキップ数, エラー有無)
+        let cases: Vec<(usize, ScriptOutcome, [&str; 8], usize, usize, usize, bool)> = vec![
+            (
+                0,
+                ScriptOutcome::Done,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                0,
+                false,
+            ),
+            (
+                0,
+                ScriptOutcome::Skipped,
+                ["skip", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                1,
+                false,
+            ),
+            (
+                0,
+                ScriptOutcome::Failed,
+                [
+                    "fail", "halt", "halt", "halt", "halt", "halt", "halt", "halt",
+                ],
+                1,
+                0,
+                0,
+                true,
+            ),
+            (
+                1,
+                ScriptOutcome::Done,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                0,
+                false,
+            ),
+            (
+                1,
+                ScriptOutcome::Skipped,
+                ["ok", "skip", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                1,
+                false,
+            ),
+            (
+                1,
+                ScriptOutcome::Failed,
+                ["ok", "fail", "halt", "halt", "halt", "halt", "halt", "halt"],
+                2,
+                1,
+                0,
+                true,
+            ),
+            (
+                2,
+                ScriptOutcome::Done,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                0,
+                false,
+            ),
+            (
+                2,
+                ScriptOutcome::Skipped,
+                ["ok", "ok", "skip", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                1,
+                false,
+            ),
+            (
+                2,
+                ScriptOutcome::Failed,
+                ["ok", "ok", "fail", "halt", "halt", "halt", "halt", "halt"],
+                3,
+                2,
+                0,
+                true,
+            ),
+            (
+                3,
+                ScriptOutcome::Done,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                0,
+                false,
+            ),
+            (
+                3,
+                ScriptOutcome::Skipped,
+                ["ok", "ok", "ok", "skip", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                1,
+                false,
+            ),
+            (
+                3,
+                ScriptOutcome::Failed,
+                ["ok", "ok", "ok", "fail", "halt", "halt", "halt", "halt"],
+                4,
+                3,
+                0,
+                true,
+            ),
+            (
+                4,
+                ScriptOutcome::Done,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                0,
+                false,
+            ),
+            (
+                4,
+                ScriptOutcome::Skipped,
+                ["ok", "ok", "ok", "ok", "skip", "ok", "ok", "ok"],
+                8,
+                8,
+                1,
+                false,
+            ),
+            (
+                4,
+                ScriptOutcome::Failed,
+                ["ok", "ok", "ok", "ok", "fail", "halt", "halt", "halt"],
+                5,
+                4,
+                0,
+                true,
+            ),
+            (
+                5,
+                ScriptOutcome::Done,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                0,
+                false,
+            ),
+            (
+                5,
+                ScriptOutcome::Skipped,
+                ["ok", "ok", "ok", "ok", "ok", "skip", "ok", "ok"],
+                8,
+                8,
+                1,
+                false,
+            ),
+            (
+                5,
+                ScriptOutcome::Failed,
+                ["ok", "ok", "ok", "ok", "ok", "fail", "halt", "halt"],
+                6,
+                5,
+                0,
+                true,
+            ),
+            (
+                6,
+                ScriptOutcome::Done,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                0,
+                false,
+            ),
+            (
+                6,
+                ScriptOutcome::Skipped,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "skip", "ok"],
+                8,
+                8,
+                1,
+                false,
+            ),
+            (
+                6,
+                ScriptOutcome::Failed,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "fail", "halt"],
+                7,
+                6,
+                0,
+                true,
+            ),
+            (
+                7,
+                ScriptOutcome::Done,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "ok"],
+                8,
+                8,
+                0,
+                false,
+            ),
+            (
+                7,
+                ScriptOutcome::Skipped,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "skip"],
+                8,
+                8,
+                1,
+                false,
+            ),
+            (
+                7,
+                ScriptOutcome::Failed,
+                ["ok", "ok", "ok", "ok", "ok", "ok", "ok", "fail"],
+                8,
+                7,
+                0,
+                true,
+            ),
+        ];
+
+        assert_eq!(cases.len(), 24);
+        for (target, outcome, codes, call_count, resolved, skipped, has_error) in cases {
+            let mut script = [ScriptOutcome::Done; 8];
+            script[target] = outcome;
+            let expected = expected_from_codes(codes);
+            let context = format!("stage {} / {outcome:?}", Stage::ALL[target].label());
+            assert_eq!(
+                expected_from_script(&script),
+                expected,
+                "{context}: oracle agrees with hand-written expectation"
+            );
+            assert_eq!(expected.calls.len(), call_count, "{context}: call count");
+            assert_eq!(expected.resolved, resolved, "{context}: resolved");
+            assert_eq!(expected.skipped, skipped, "{context}: skipped");
+            assert_eq!(expected.has_error, has_error, "{context}: error presence");
+
+            let (actual, calls, result) = run_script(&client, script, &preflight, &state).await;
+            assert_state(&actual, &calls, &expected, &context);
+            assert_eq!(result.is_err(), has_error, "{context}: propagated result");
+        }
+    }
+
+    #[tokio::test]
+    async fn all_6561_outcome_scripts() {
+        let root = TestRoot::new("exhaustive");
+        let preflight = root.preflight();
+        let client = http::client();
+        let state = State::default();
+        let total = 3u32.pow(8);
+        let started = std::time::Instant::now();
+
+        for code in 0..total {
+            let script = decode(code);
+            let expected = expected_from_script(&script);
+            let (actual, calls, result) = run_script(&client, script, &preflight, &state).await;
+            let context = format!("case {code} [{}]", describe(&script));
+            assert_state(&actual, &calls, &expected, &context);
+            assert_eq!(
+                result.is_err(),
+                expected.has_error,
+                "{context}: propagated result"
+            );
+        }
+
+        eprintln!("{total} cases finished in {:?}", started.elapsed());
+        assert_eq!(
+            std::fs::read_dir(&preflight.temp_root).unwrap().count(),
+            0,
+            "temporary directory must stay empty"
+        );
+        assert_eq!(total, 6561);
+        let root_path = preflight.root.clone();
+        drop(root);
+        assert!(!root_path.exists(), "test root must be removed");
+    }
 
     #[tokio::test]
     async fn run_stage_emits_exactly_one_terminal_state() {
