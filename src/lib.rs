@@ -2,6 +2,7 @@ pub mod app;
 pub mod archive;
 pub mod bootstrap;
 pub mod cli;
+pub mod download;
 pub mod integrity;
 pub mod net;
 pub mod phase;
