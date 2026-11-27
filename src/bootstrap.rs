@@ -5,14 +5,12 @@ use crate::platform;
 use crate::preflight;
 use crate::runtime;
 use crate::state;
-use crate::ui::{self, Event};
+use crate::ui::{self, Event, StageEvent};
 use crate::versions;
 use crate::ytdlp;
 
-pub use crate::ui::{Stage, StageStatus};
-
-pub async fn emit_stage(tx: &mpsc::Sender<Event>, stage: Stage, status: StageStatus) {
-    let _ = tx.send(Event::Stage(stage, status)).await;
+pub async fn emit_stage(tx: &mpsc::Sender<Event>, event: StageEvent) {
+    let _ = tx.send(Event::Stage(event)).await;
 }
 
 pub async fn run() -> Result<Vec<String>> {
@@ -25,31 +23,19 @@ pub async fn run() -> Result<Vec<String>> {
     let mut state = state::load(&preflight.state_path)?;
 
     let (tx, mut rx) = mpsc::channel(64);
-    let (progress_tx, mut progress_rx) = mpsc::channel(64);
     let task_tx = tx.clone();
-    let forward_tx = tx.clone();
-    tokio::spawn(async move {
-        while let Some(progress) = progress_rx.recv().await {
-            let _ = forward_tx.send(Event::Progress(progress)).await;
-        }
-    });
 
     let task = async move {
         let result = async {
-            emit_stage(&task_tx, Stage::Preflight, StageStatus::Success).await;
-            emit_stage(&task_tx, Stage::PlatformDetect, StageStatus::Success).await;
+            emit_stage(&task_tx, StageEvent::Started("OS detection".into())).await;
+            emit_stage(&task_tx, StageEvent::Finished("OS detection".into())).await;
 
-            emit_stage(&task_tx, Stage::Runtime, StageStatus::Running).await;
-            runtime::ensure(&preflight, &mut state, &progress_tx).await?;
-            emit_stage(&task_tx, Stage::Runtime, StageStatus::Success).await;
+            runtime::ensure(&preflight, &mut state, &task_tx).await?;
+            ytdlp::ensure(&preflight, &mut state, &task_tx).await?;
 
-            emit_stage(&task_tx, Stage::Ytdlp, StageStatus::Running).await;
-            ytdlp::ensure(&preflight, &mut state, &progress_tx).await?;
-            emit_stage(&task_tx, Stage::Ytdlp, StageStatus::Success).await;
-
-            emit_stage(&task_tx, Stage::Versions, StageStatus::Running).await;
+            emit_stage(&task_tx, StageEvent::Started("Version check".into())).await;
             let versions = versions::check_all(&preflight.runtime_root, preflight.platform)?;
-            emit_stage(&task_tx, Stage::Versions, StageStatus::Success).await;
+            emit_stage(&task_tx, StageEvent::Finished("Version check".into())).await;
 
             let mut lines = vec![
                 format!("platform: {}", preflight.platform.id()),

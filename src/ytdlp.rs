@@ -1,13 +1,15 @@
+use std::future::Future;
 use std::path::Path;
 
 use anyhow::{anyhow, Context, Result};
 use time::OffsetDateTime;
 use tokio::sync::mpsc;
 
-use crate::http::{self, Progress};
+use crate::http;
 use crate::platform::{self, Platform};
 use crate::preflight::Preflight;
 use crate::state::{self, Component, State};
+use crate::ui::{Event, StageEvent};
 use crate::verify;
 
 const RELEASES_LATEST: &str =
@@ -24,6 +26,32 @@ pub struct Release {
     pub tag_name: String,
     pub published_at: String,
     pub assets: Vec<Asset>,
+}
+
+async fn with_stage<T, F>(tx: &mpsc::Sender<Event>, label: &str, operation: F) -> Result<T>
+where
+    F: Future<Output = Result<T>>,
+{
+    let _ = tx
+        .send(Event::Stage(StageEvent::Started(label.to_string())))
+        .await;
+    match operation.await {
+        Ok(value) => {
+            let _ = tx
+                .send(Event::Stage(StageEvent::Finished(label.to_string())))
+                .await;
+            Ok(value)
+        }
+        Err(error) => {
+            let _ = tx
+                .send(Event::Stage(StageEvent::Failed(
+                    label.to_string(),
+                    error.to_string(),
+                )))
+                .await;
+            Err(error)
+        }
+    }
 }
 
 pub async fn fetch_latest(client: &reqwest::Client) -> Result<Release> {
@@ -71,7 +99,7 @@ pub fn install(bytes: &[u8], checksums: &str, asset_name: &str, app_root: &Path)
 pub async fn ensure(
     preflight: &Preflight,
     state: &mut State,
-    tx: &mpsc::Sender<Progress>,
+    tx: &mpsc::Sender<Event>,
 ) -> Result<()> {
     let now = OffsetDateTime::now_utc();
     if !state::needs_check(state, Component::Ytdlp, now) {
@@ -81,31 +109,38 @@ pub async fn ensure(
     state::save(&preflight.state_path, state)?;
 
     let client = http::client();
-    let release = fetch_latest(&client).await?;
-    let asset = select_asset(&release, preflight.platform)?;
-    let installed = &state.component(Component::Ytdlp).installed_version;
-    let binary = preflight.runtime_root.join("yt-dlp").join(&asset.name);
-    if installed == &release.tag_name && binary.is_file() {
-        state::mark_updated(state, Component::Ytdlp, &release.tag_name, now);
-        state::save(&preflight.state_path, state)?;
-        return Ok(());
-    }
+    let (release, asset, checksums_text, bytes) = with_stage(tx, "yt-dlp download", async {
+        let release = fetch_latest(&client).await?;
+        let asset = select_asset(&release, preflight.platform)?;
+        let installed = &state.component(Component::Ytdlp).installed_version;
+        let binary = preflight.runtime_root.join("yt-dlp").join(&asset.name);
+        if installed == &release.tag_name && binary.is_file() {
+            return Ok((release, asset, None, None));
+        }
 
-    let sums_asset = release
-        .assets
-        .iter()
-        .find(|value| value.name == "SHA2-256SUMS")
-        .ok_or_else(|| anyhow!("yt-dlp SHA2-256SUMS asset is missing"))?;
-    let checksums = http::download_stream(
-        &sums_asset.browser_download_url,
-        &client,
-        "yt-dlp checksums",
-        tx,
-    )
+        let sums_asset = release
+            .assets
+            .iter()
+            .find(|value| value.name == "SHA2-256SUMS")
+            .ok_or_else(|| anyhow!("yt-dlp SHA2-256SUMS asset is missing"))?;
+        let checksums = http::download_stream(
+            &sums_asset.browser_download_url,
+            &client,
+            "yt-dlp checksums",
+        )
+        .await?;
+        let checksums_text = String::from_utf8(checksums).context("checksums are not UTF-8")?;
+        let bytes = http::download_stream(&asset.browser_download_url, &client, "yt-dlp").await?;
+        Ok((release, asset, Some(checksums_text), Some(bytes)))
+    })
     .await?;
-    let checksums_text = String::from_utf8(checksums).context("checksums are not UTF-8")?;
-    let bytes = http::download_stream(&asset.browser_download_url, &client, "yt-dlp", tx).await?;
-    install(&bytes, &checksums_text, &asset.name, &preflight.app_root)?;
+
+    if let (Some(checksums_text), Some(bytes)) = (checksums_text, bytes) {
+        with_stage(tx, "yt-dlp install", async {
+            install(&bytes, &checksums_text, &asset.name, &preflight.app_root)
+        })
+        .await?;
+    }
 
     state::mark_updated(state, Component::Ytdlp, &release.tag_name, now);
     state::save(&preflight.state_path, state)?;
