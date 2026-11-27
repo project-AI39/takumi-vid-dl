@@ -9,12 +9,49 @@ pub const RUNTIME_SUMS: &str = "runtime-v1.0.0-SHA256SUMS";
 pub const RUNTIME_MANIFEST: &str = "runtime-v1.0.0-manifest.json";
 pub const YTDLP_SUMS: &str = "SHA2-256SUMS";
 
+/// runtime 配下の配置を一箇所で定義する。
 #[derive(Clone, Debug)]
-pub struct Preflight {
+pub struct RuntimePaths {
+    pub node_dir: PathBuf,
+    pub ffmpeg_dir: PathBuf,
+    pub ytdlp_dir: PathBuf,
+    pub manifest_path: PathBuf,
+}
+
+impl RuntimePaths {
+    pub const NODE: &'static str = "runtime/node";
+    pub const FFMPEG: &'static str = "runtime/ffmpeg";
+    pub const YTDLP: &'static str = "runtime/yt-dlp";
+    pub const MANIFEST: &'static str = "runtime/manifest.json";
+
+    pub fn new(runtime_root: &Path) -> Self {
+        Self {
+            node_dir: runtime_root.join("node"),
+            ffmpeg_dir: runtime_root.join("ffmpeg"),
+            ytdlp_dir: runtime_root.join("yt-dlp"),
+            manifest_path: runtime_root.join("manifest.json"),
+        }
+    }
+
+    pub fn ytdlp_exe(&self, platform: Platform) -> PathBuf {
+        let asset = ytdlp_asset(platform);
+        let suffix = if cfg!(windows) { ".exe" } else { "" };
+        let name = if asset.ends_with(".exe") {
+            asset.to_string()
+        } else {
+            format!("{asset}{suffix}")
+        };
+        self.ytdlp_dir.join(name)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Workspace {
     pub root: PathBuf,
     pub platform: Platform,
     pub app_root: PathBuf,
     pub runtime_root: PathBuf,
+    pub paths: RuntimePaths,
     pub state_path: PathBuf,
     pub temp_root: PathBuf,
 }
@@ -28,7 +65,7 @@ fn probe_writable(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn check(root: &Path, platform: Platform) -> Result<Preflight> {
+pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
     std::fs::create_dir_all(root)
         .with_context(|| format!("cannot create executable directory: {}", root.display()))?;
     ensure!(root.is_dir(), "executable parent is not a directory");
@@ -70,10 +107,11 @@ pub fn check(root: &Path, platform: Platform) -> Result<Preflight> {
     );
     ensure!(!YTDLP_SUMS.is_empty(), "yt-dlp checksum name is empty");
 
-    Ok(Preflight {
+    Ok(Workspace {
         root: root.to_path_buf(),
         platform,
         app_root,
+        paths: RuntimePaths::new(&runtime_root),
         runtime_root,
         state_path,
         temp_root,
@@ -86,7 +124,7 @@ mod tests {
 
     fn temp_root(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!(
-            "takumi-vid-dl-preflight-{}-{}",
+            "takumi-vid-dl-workspace-{}-{}",
             name,
             std::process::id()
         ));
@@ -97,18 +135,40 @@ mod tests {
     #[test]
     fn creates_required_directories() {
         let root = temp_root("ok");
-        let preflight = check(&root, Platform::WindowsX64).expect("preflight should succeed");
-        assert!(preflight.root.is_dir());
-        assert_eq!(preflight.app_root, root.join(".takumi-vid-dl"));
-        assert_eq!(preflight.runtime_root, root.join(".takumi-vid-dl/runtime"));
-        assert_eq!(preflight.temp_root, root.join(".takumi-vid-dl/tmp"));
+        let workspace = discover(&root, Platform::WindowsX64).expect("workspace should succeed");
+        assert!(workspace.root.is_dir());
+        assert_eq!(workspace.app_root, root.join(".takumi-vid-dl"));
+        assert_eq!(workspace.runtime_root, root.join(".takumi-vid-dl/runtime"));
+        assert_eq!(workspace.temp_root, root.join(".takumi-vid-dl/tmp"));
         assert_eq!(
-            preflight.state_path,
+            workspace.state_path,
             root.join(".takumi-vid-dl/bootstrap-state.json")
         );
-        assert!(preflight.runtime_root.is_dir());
-        assert!(preflight.temp_root.is_dir());
+        assert!(workspace.runtime_root.is_dir());
+        assert!(workspace.temp_root.is_dir());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn runtime_paths_cover_all_platforms() {
+        let root = Path::new("/app/.takumi-vid-dl/runtime");
+        let paths = RuntimePaths::new(root);
+        assert_eq!(paths.node_dir, root.join("node"));
+        assert_eq!(paths.ffmpeg_dir, root.join("ffmpeg"));
+        assert_eq!(paths.ytdlp_dir, root.join("yt-dlp"));
+        assert_eq!(paths.manifest_path, root.join("manifest.json"));
+        for platform in [
+            Platform::WindowsX64,
+            Platform::WindowsArm64,
+            Platform::LinuxX64,
+            Platform::LinuxArm64,
+            Platform::MacosX64,
+            Platform::MacosArm64,
+        ] {
+            let exe = paths.ytdlp_exe(platform);
+            assert_eq!(exe.parent(), Some(paths.ytdlp_dir.as_path()));
+            assert!(exe.file_name().unwrap().to_string_lossy().len() > 0);
+        }
     }
 
     #[test]
@@ -118,7 +178,7 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let file = root.join("not-a-dir");
         std::fs::write(&file, b"x").unwrap();
-        assert!(check(&file, Platform::LinuxX64).is_err());
+        assert!(discover(&file, Platform::LinuxX64).is_err());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

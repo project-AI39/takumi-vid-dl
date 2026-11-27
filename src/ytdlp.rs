@@ -8,8 +8,8 @@ use crate::integrity;
 use crate::net;
 use crate::net::DownloadedFile;
 use crate::platform::{self, Platform};
-use crate::preflight::{self, Preflight};
 use crate::state::{self, Component, State};
+use crate::workspace::{self, Workspace};
 
 const RELEASES_LATEST: &str =
     "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest";
@@ -46,13 +46,13 @@ pub fn select_asset(release: &Release, platform: Platform) -> Result<Asset> {
 /// release を確認し、必要なら binary を一時ファイルへ取得してハッシュを検証する。
 /// インストール済みで更新が無い場合は `None` を返す。
 pub async fn fetch_ytdlp(
-    preflight: &Preflight,
+    workspace: &Workspace,
     client: &Client,
     installed: &str,
 ) -> Result<(String, Option<DownloadedFile>)> {
     let release = fetch_latest(client).await?;
-    let asset = select_asset(&release, preflight.platform)?;
-    let binary = preflight.runtime_root.join("yt-dlp").join(&asset.name);
+    let asset = select_asset(&release, workspace.platform)?;
+    let binary = workspace.paths.ytdlp_exe(workspace.platform);
     if installed == release.tag_name && binary.is_file() {
         return Ok((release.tag_name, None));
     }
@@ -60,7 +60,7 @@ pub async fn fetch_ytdlp(
     let sums_asset = release
         .assets
         .iter()
-        .find(|value| value.name == preflight::YTDLP_SUMS)
+        .find(|value| value.name == workspace::YTDLP_SUMS)
         .ok_or_else(|| anyhow!("yt-dlp SHA2-256SUMS asset is missing"))?;
     let checksums = net::download_bytes(&sums_asset.browser_download_url, client).await?;
     let checksums_text = String::from_utf8(checksums).context("checksums are not UTF-8")?;
@@ -72,7 +72,7 @@ pub async fn fetch_ytdlp(
     let artifact = net::download_to_file(
         &asset.browser_download_url,
         client,
-        &preflight.temp_root,
+        &workspace.temp_root,
         &asset.name,
     )
     .await?;
@@ -89,14 +89,14 @@ pub fn install_from_file(
     path: &Path,
     expected: &str,
     asset_name: &str,
-    app_root: &Path,
+    workspace: &Workspace,
 ) -> Result<()> {
     let bytes = std::fs::read(path).context("cannot read downloaded yt-dlp")?;
     integrity::verify_hash(&bytes, expected)?;
 
-    let directory = app_root.join("runtime/yt-dlp");
-    std::fs::create_dir_all(&directory)?;
-    let temporary = app_root.join("tmp").join(format!("{asset_name}.tmp"));
+    let directory = &workspace.paths.ytdlp_dir;
+    std::fs::create_dir_all(directory)?;
+    let temporary = workspace.temp_root.join(format!("{asset_name}.tmp"));
     std::fs::write(&temporary, bytes)?;
     let destination = directory.join(asset_name);
     if destination.exists() {
@@ -113,7 +113,7 @@ pub fn install_from_file(
 }
 
 pub async fn install_ytdlp(
-    preflight: &Preflight,
+    workspace: &Workspace,
     artifact: &DownloadedFile,
     state: &mut State,
     tag: &str,
@@ -122,13 +122,13 @@ pub async fn install_ytdlp(
     let source = artifact.path.clone();
     let name = artifact.name.clone();
     let hash = artifact.sha256.clone();
-    let root = preflight.app_root.clone();
-    tokio::task::spawn_blocking(move || install_from_file(&source, &hash, &name, &root))
+    let target = workspace.clone();
+    tokio::task::spawn_blocking(move || install_from_file(&source, &hash, &name, &target))
         .await
         .context("yt-dlp install task failed")??;
 
     state::mark_updated(state, Component::Ytdlp, tag, now);
-    state::save(&preflight.state_path, state)
+    state::save(&workspace.state_path, state)
 }
 
 #[cfg(test)]
@@ -189,17 +189,16 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let source = root.join("yt-dlp.exe");
         std::fs::write(&source, b"binary").unwrap();
-        let app_root = root.join("app");
-        std::fs::create_dir_all(app_root.join("runtime/yt-dlp")).unwrap();
-        std::fs::create_dir_all(app_root.join("tmp")).unwrap();
+        let workspace =
+            crate::workspace::discover(&root.join("app"), Platform::WindowsX64).unwrap();
 
-        install_from_file(&source, &sha256_hex(b"binary"), "yt-dlp.exe", &app_root).unwrap();
+        install_from_file(&source, &sha256_hex(b"binary"), "yt-dlp.exe", &workspace).unwrap();
         assert_eq!(
-            std::fs::read(app_root.join("runtime/yt-dlp/yt-dlp.exe")).unwrap(),
+            std::fs::read(workspace.paths.ytdlp_dir.join("yt-dlp.exe")).unwrap(),
             b"binary"
         );
         assert!(
-            install_from_file(&source, &sha256_hex(b"other"), "yt-dlp.exe", &app_root).is_err()
+            install_from_file(&source, &sha256_hex(b"other"), "yt-dlp.exe", &workspace).is_err()
         );
         std::fs::remove_dir_all(&root).unwrap();
     }

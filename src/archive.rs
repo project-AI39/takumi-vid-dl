@@ -7,6 +7,7 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use zip::ZipArchive;
 
 use crate::state::Component;
+use crate::workspace::RuntimePaths;
 
 #[cfg(unix)]
 fn is_executable_name(name: &str) -> bool {
@@ -19,11 +20,21 @@ fn is_executable_name(name: &str) -> bool {
 fn component_for_path(path: &Path) -> Result<Option<Component>> {
     let text = path.to_string_lossy().replace('\\', "/");
     match text.as_str() {
-        "runtime/manifest.json" => Ok(None),
-        "runtime/ffmpeg/ffmpeg" | "runtime/ffmpeg/ffmpeg.exe" => Ok(Some(Component::Ffmpeg)),
-        "runtime/ffmpeg/ffprobe" | "runtime/ffmpeg/ffprobe.exe" => Ok(Some(Component::Ffprobe)),
-        _ if text.starts_with("runtime/node/") => Ok(Some(Component::Node)),
-        _ if text.starts_with("runtime/ffmpeg/") => {
+        _ if text == RuntimePaths::MANIFEST => Ok(None),
+        _ if text == format!("{}/ffmpeg", RuntimePaths::FFMPEG)
+            || text == format!("{}/ffmpeg.exe", RuntimePaths::FFMPEG) =>
+        {
+            Ok(Some(Component::Ffmpeg))
+        }
+        _ if text == format!("{}/ffprobe", RuntimePaths::FFMPEG)
+            || text == format!("{}/ffprobe.exe", RuntimePaths::FFMPEG) =>
+        {
+            Ok(Some(Component::Ffprobe))
+        }
+        _ if text.starts_with(format!("{}/", RuntimePaths::NODE).as_str()) => {
+            Ok(Some(Component::Node))
+        }
+        _ if text.starts_with(format!("{}/", RuntimePaths::FFMPEG).as_str()) => {
             let name = path
                 .file_name()
                 .and_then(|value| value.to_str())
@@ -212,11 +223,11 @@ mod tests {
     use zip::write::SimpleFileOptions;
     use zip::ZipWriter;
 
-    fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    fn make_zip(entries: &[(String, &[u8])]) -> Vec<u8> {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for (name, bytes) in entries {
             writer
-                .start_file(*name, SimpleFileOptions::default())
+                .start_file(name.as_str(), SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(bytes).unwrap();
         }
@@ -233,7 +244,7 @@ mod tests {
         path
     }
 
-    fn write_zip(root: &Path, entries: &[(&str, &[u8])]) -> PathBuf {
+    fn write_zip(root: &Path, entries: &[(String, &[u8])]) -> PathBuf {
         fs::create_dir_all(root).unwrap();
         let path = root.join("source.zip");
         fs::write(&path, make_zip(entries)).unwrap();
@@ -246,17 +257,23 @@ mod tests {
         let zip = write_zip(
             &root,
             &[
-                ("runtime/manifest.json", b"{}"),
-                ("runtime/node/node.exe", b"node"),
-                ("runtime/ffmpeg/ffmpeg.exe", b"ffmpeg"),
-                ("runtime/ffmpeg/ffprobe.exe", b"ffprobe"),
+                (RuntimePaths::MANIFEST.to_string(), b"{}"),
+                (format!("{}/node.exe", RuntimePaths::NODE), b"node"),
+                (format!("{}/ffmpeg.exe", RuntimePaths::FFMPEG), b"ffmpeg"),
+                (format!("{}/ffprobe.exe", RuntimePaths::FFMPEG), b"ffprobe"),
             ],
         );
         let changed: HashSet<Component> = [Component::Ffmpeg].into_iter().collect();
         extract_runtime(&zip, &root, &changed).unwrap();
-        assert!(root.join("runtime/ffmpeg/ffmpeg.exe").is_file());
-        assert!(!root.join("runtime/node/node.exe").exists());
-        assert!(!root.join("runtime/ffmpeg/ffprobe.exe").exists());
+        assert!(root
+            .join(format!("{}/ffmpeg.exe", RuntimePaths::FFMPEG))
+            .is_file());
+        assert!(!root
+            .join(format!("{}/node.exe", RuntimePaths::NODE))
+            .exists());
+        assert!(!root
+            .join(format!("{}/ffprobe.exe", RuntimePaths::FFMPEG))
+            .exists());
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -265,7 +282,10 @@ mod tests {
         let root = temp_root("bad-path");
         let zip = write_zip(
             &root,
-            &[("runtime/manifest.json", b"{}"), ("../evil.txt", b"bad")],
+            &[
+                (RuntimePaths::MANIFEST.to_string(), b"{}"),
+                ("../evil.txt".to_string(), b"bad"),
+            ],
         );
         let changed = HashSet::new();
         assert!(extract_runtime(&zip, &root, &changed).is_err());
@@ -289,8 +309,12 @@ mod tests {
             .unwrap();
 
         let temp = root.join("staged");
-        fs::create_dir_all(temp.join("runtime/ffmpeg")).unwrap();
-        fs::write(temp.join("runtime/ffmpeg/ffmpeg.exe"), b"new-ffmpeg").unwrap();
+        fs::create_dir_all(temp.join(format!("{}/ffmpeg", RuntimePaths::FFMPEG))).unwrap();
+        fs::write(
+            temp.join(format!("{}/ffmpeg.exe", RuntimePaths::FFMPEG)),
+            b"new-ffmpeg",
+        )
+        .unwrap();
         let changed: HashSet<Component> = [Component::Ffmpeg].into_iter().collect();
         install_atomic(&temp, &root, &changed).unwrap();
 

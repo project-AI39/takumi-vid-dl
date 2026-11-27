@@ -57,14 +57,14 @@ fn finish_keeps_result_and_error_separate() {
 
 #[test]
 fn context_slots_carry_stage_outputs() {
-    let preflight = crate::preflight::check(
+    let workspace = crate::workspace::discover(
         &std::env::temp_dir().join(format!("progress-ctx-{}", std::process::id())),
         crate::platform::detect().unwrap(),
     )
     .unwrap();
     let mut ctx = BootstrapContext::new(
         crate::state::State::default(),
-        preflight,
+        workspace,
         reqwest::Client::new(),
     );
     assert!(ctx.runtime_archive.is_none());
@@ -81,7 +81,7 @@ fn context_slots_carry_stage_outputs() {
 
     assert!(ctx.changed.contains(&Component::Node));
     assert_eq!(ctx.versions.as_ref().unwrap()[0].text, "v26.13.1");
-    std::fs::remove_dir_all(&ctx.preflight.root).unwrap();
+    std::fs::remove_dir_all(&ctx.workspace.root).unwrap();
 }
 
 #[test]

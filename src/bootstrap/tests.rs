@@ -84,8 +84,8 @@ where
     }
 }
 
-/// テスト用の preflight を保持し、panic を含む終了時に必ずルートを削除する。
-struct TestRoot(Preflight);
+/// テスト用の workspace を保持し、panic を含む終了時に必ずルートを削除する。
+struct TestRoot(Workspace);
 
 impl TestRoot {
     fn new(name: &str) -> Self {
@@ -94,10 +94,10 @@ impl TestRoot {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        Self(preflight::check(&root, platform::detect().unwrap()).unwrap())
+        Self(workspace::discover(&root, platform::detect().unwrap()).unwrap())
     }
 
-    fn preflight(&self) -> &Preflight {
+    fn workspace(&self) -> &Workspace {
         &self.0
     }
 }
@@ -288,11 +288,11 @@ struct InjectedArtifacts {
 }
 
 impl InjectedArtifacts {
-    fn new(preflight: &Preflight) -> Self {
+    fn new(workspace: &Workspace) -> Self {
         Self {
-            zip: preflight.temp_root.join("injected-runtime.zip"),
-            ytdlp: preflight.temp_root.join("injected-yt-dlp.exe"),
-            stage_dir: preflight.temp_root.join("injected-stage"),
+            zip: workspace.temp_root.join("injected-runtime.zip"),
+            ytdlp: workspace.temp_root.join("injected-yt-dlp.exe"),
+            stage_dir: workspace.temp_root.join("injected-stage"),
         }
     }
 
@@ -326,16 +326,16 @@ impl InjectedArtifacts {
 async fn run_script(
     client: &reqwest::Client,
     script: [ScriptOutcome; 8],
-    preflight: &Preflight,
+    workspace: &Workspace,
     state: &State,
 ) -> (ProgressState, Vec<Stage>, Result<Vec<String>>) {
-    run_script_with_setup(client, script, preflight, state, ()).await
+    run_script_with_setup(client, script, workspace, state, ()).await
 }
 
 async fn run_script_with_setup<S>(
     client: &reqwest::Client,
     script: [ScriptOutcome; 8],
-    preflight: &Preflight,
+    workspace: &Workspace,
     state: &State,
     setup: S,
 ) -> (ProgressState, Vec<Stage>, Result<Vec<String>>)
@@ -355,7 +355,7 @@ where
     let (tx, rx) = watch::channel(ProgressState::default());
     let result = orchestrate_with(
         tx,
-        preflight.clone(),
+        workspace.clone(),
         state.clone(),
         client.clone(),
         &runner,
@@ -379,7 +379,7 @@ where
 async fn collect_transitions(
     client: &reqwest::Client,
     script: [ScriptOutcome; 8],
-    preflight: &Preflight,
+    workspace: &Workspace,
     state: &State,
 ) -> Vec<ProgressState> {
     let (tx, rx) = watch::channel(ProgressState::default());
@@ -397,7 +397,7 @@ async fn collect_transitions(
     };
     let _ = orchestrate_with(
         tx,
-        preflight.clone(),
+        workspace.clone(),
         state.clone(),
         client.clone(),
         &runner,
@@ -469,12 +469,12 @@ fn rejects_malformed_expected_codes() {
 #[tokio::test]
 async fn scripted_runner_runs_without_io() {
     let root = TestRoot::new("scripted");
-    let preflight = root.preflight();
+    let workspace = root.workspace();
     let client = net::client();
     let (actual, calls, result) = run_script(
         &client,
         [ScriptOutcome::Done; 8],
-        &preflight,
+        &workspace,
         &State::default(),
     )
     .await;
@@ -482,7 +482,7 @@ async fn scripted_runner_runs_without_io() {
     assert_eq!(calls, Stage::ALL.to_vec());
     assert_eq!(actual.resolved(), 8);
     assert_eq!(
-        std::fs::read_dir(&preflight.temp_root).unwrap().count(),
+        std::fs::read_dir(&workspace.temp_root).unwrap().count(),
         0,
         "temporary directory must stay empty"
     );
@@ -491,14 +491,14 @@ async fn scripted_runner_runs_without_io() {
 #[tokio::test]
 async fn cleanup_runs_on_success_and_failure() {
     let root = TestRoot::new("cleanup-orchestrator");
-    let preflight = root.preflight();
+    let workspace = root.workspace();
     let client = net::client();
-    let artifacts = InjectedArtifacts::new(preflight);
+    let artifacts = InjectedArtifacts::new(workspace);
 
     let (actual, _, result) = run_script_with_setup(
         &client,
         [ScriptOutcome::Done; 8],
-        preflight,
+        workspace,
         &State::default(),
         artifacts.setup(),
     )
@@ -512,7 +512,7 @@ async fn cleanup_runs_on_success_and_failure() {
     let (actual, _, result) = run_script_with_setup(
         &client,
         failure,
-        preflight,
+        workspace,
         &State::default(),
         artifacts.setup(),
     )
@@ -522,7 +522,7 @@ async fn cleanup_runs_on_success_and_failure() {
     assert!(actual.finished);
     assert!(actual.error.is_some());
     assert_eq!(
-        std::fs::read_dir(&preflight.temp_root).unwrap().count(),
+        std::fs::read_dir(&workspace.temp_root).unwrap().count(),
         0,
         "temporary directory must stay empty"
     );
@@ -531,7 +531,7 @@ async fn cleanup_runs_on_success_and_failure() {
 #[tokio::test]
 async fn version_line_is_kept_on_failure() {
     let root = TestRoot::new("version-line");
-    let preflight = root.preflight();
+    let workspace = root.workspace();
     let client = net::client();
     let mut script = [ScriptOutcome::Done; 8];
     script[7] = ScriptOutcome::Failed;
@@ -543,7 +543,7 @@ async fn version_line_is_kept_on_failure() {
         }]);
     };
     let (actual, _, result) =
-        run_script_with_setup(&client, script, preflight, &State::default(), setup).await;
+        run_script_with_setup(&client, script, workspace, &State::default(), setup).await;
 
     assert!(result.is_err());
     let lines = &actual.result.as_ref().unwrap().lines;
@@ -556,12 +556,12 @@ async fn version_line_is_kept_on_failure() {
 #[tokio::test]
 async fn stages_publish_running_then_terminal() {
     let root = TestRoot::new("transitions");
-    let preflight = root.preflight();
+    let workspace = root.workspace();
     let client = net::client();
     let mut script = [ScriptOutcome::Done; 8];
     script[2] = ScriptOutcome::Failed;
 
-    let snapshots = collect_transitions(&client, script, preflight, &State::default()).await;
+    let snapshots = collect_transitions(&client, script, workspace, &State::default()).await;
     assert_eq!(
         snapshots.len(),
         4,
@@ -611,7 +611,7 @@ async fn stages_publish_running_then_terminal() {
 #[tokio::test]
 async fn twenty_four_named_cases() {
     let root = TestRoot::new("named");
-    let preflight = root.preflight();
+    let workspace = root.workspace();
     let client = net::client();
     let state = State::default();
 
@@ -858,7 +858,7 @@ async fn twenty_four_named_cases() {
         assert_eq!(expected.skipped, skipped, "{context}: skipped");
         assert_eq!(expected.has_error, has_error, "{context}: error presence");
 
-        let (actual, calls, result) = run_script(&client, script, &preflight, &state).await;
+        let (actual, calls, result) = run_script(&client, script, &workspace, &state).await;
         assert_state(&actual, &calls, &expected, &context);
         assert_eq!(result.is_err(), has_error, "{context}: propagated result");
     }
@@ -876,7 +876,7 @@ async fn twenty_four_named_cases() {
         assert_eq!(expected.skipped, skipped, "{context}: skipped");
         assert_eq!(expected.has_error, has_error, "{context}: error presence");
 
-        let (actual, calls, result) = run_script(&client, script, &preflight, &state).await;
+        let (actual, calls, result) = run_script(&client, script, &workspace, &state).await;
         assert_state(&actual, &calls, &expected, &context);
         assert_eq!(result.is_err(), has_error, "{context}: propagated result");
     }
@@ -885,7 +885,7 @@ async fn twenty_four_named_cases() {
 #[tokio::test]
 async fn all_6561_outcome_scripts() {
     let root = TestRoot::new("exhaustive");
-    let preflight = root.preflight();
+    let workspace = root.workspace();
     let client = net::client();
     let state = State::default();
     let total = 3u32.pow(8);
@@ -894,7 +894,7 @@ async fn all_6561_outcome_scripts() {
     for code in 0..total {
         let script = decode(code);
         let expected = expected_from_script(&script);
-        let (actual, calls, result) = run_script(&client, script, &preflight, &state).await;
+        let (actual, calls, result) = run_script(&client, script, &workspace, &state).await;
         let context = format!("case {code} [{}]", describe(&script));
         assert_state(&actual, &calls, &expected, &context);
         assert_eq!(
@@ -906,12 +906,12 @@ async fn all_6561_outcome_scripts() {
 
     eprintln!("{total} cases finished in {:?}", started.elapsed());
     assert_eq!(
-        std::fs::read_dir(&preflight.temp_root).unwrap().count(),
+        std::fs::read_dir(&workspace.temp_root).unwrap().count(),
         0,
         "temporary directory must stay empty"
     );
     assert_eq!(total, 6561);
-    let root_path = preflight.root.clone();
+    let root_path = workspace.root.clone();
     drop(root);
     assert!(!root_path.exists(), "test root must be removed");
 }
@@ -995,10 +995,10 @@ async fn failure_aborts_remaining_stages() {
 #[tokio::test]
 async fn cleanup_removes_temporary_artifacts() {
     let root = TestRoot::new("cleanup-direct");
-    let preflight = root.preflight();
-    let artifacts = InjectedArtifacts::new(preflight);
+    let workspace = root.workspace();
+    let artifacts = InjectedArtifacts::new(workspace);
 
-    let mut ctx = BootstrapContext::new(State::default(), preflight.clone(), net::client());
+    let mut ctx = BootstrapContext::new(State::default(), workspace.clone(), net::client());
     artifacts.setup()(&mut ctx);
     cleanup(&ctx).await;
     artifacts.assert_removed();

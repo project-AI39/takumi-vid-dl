@@ -10,11 +10,11 @@ use tokio::sync::watch;
 use crate::integrity::{AggregateManifest, ToolVersions};
 use crate::net::{self, DownloadedFile};
 use crate::platform;
-use crate::preflight::{self, Preflight};
 use crate::progress::{Outcome, ProgressState, ResultData, Stage, StageStatus};
 use crate::state::{self, Component, State};
 use crate::ui;
 use crate::versions::VersionLine;
+use crate::workspace::{self, Workspace};
 use crate::{runtime, versions, ytdlp};
 
 #[derive(Clone, Debug)]
@@ -39,7 +39,7 @@ impl BootstrapPlan {
 #[derive(Debug)]
 pub struct BootstrapContext {
     pub state: crate::state::State,
-    pub preflight: Preflight,
+    pub workspace: Workspace,
     pub client: reqwest::Client,
     pub runtime_archive: Option<DownloadedFile>,
     pub runtime_manifest: Option<AggregateManifest>,
@@ -54,10 +54,10 @@ pub struct BootstrapContext {
 }
 
 impl BootstrapContext {
-    pub fn new(state: crate::state::State, preflight: Preflight, client: reqwest::Client) -> Self {
+    pub fn new(state: crate::state::State, workspace: Workspace, client: reqwest::Client) -> Self {
         Self {
             state,
-            preflight,
+            workspace,
             client,
             runtime_archive: None,
             runtime_manifest: None,
@@ -91,15 +91,15 @@ pub async fn run() -> Result<Vec<String>> {
         .parent()
         .ok_or_else(|| anyhow!("executable has no parent directory"))?;
     let detected = platform::detect()?;
-    let preflight = preflight::check(root, detected)?;
-    let state = state::load(&preflight.state_path)?;
+    let workspace = workspace::discover(root, detected)?;
+    let state = state::load(&workspace.state_path)?;
 
     let (tx, rx) = watch::channel(ProgressState::default());
     let worker_tx = tx.clone();
     drop(tx);
 
     let ui_task = tokio::spawn(ui::run(rx));
-    let worker = tokio::spawn(orchestrate(worker_tx, preflight, state));
+    let worker = tokio::spawn(orchestrate(worker_tx, workspace, state));
 
     let lines = worker.await.context("bootstrap task failed")?;
     ui_task.await.context("ui task failed")??;
@@ -108,10 +108,10 @@ pub async fn run() -> Result<Vec<String>> {
 
 async fn orchestrate(
     tx: watch::Sender<ProgressState>,
-    preflight: Preflight,
+    workspace: Workspace,
     state: State,
 ) -> Result<Vec<String>> {
-    orchestrate_with(tx, preflight, state, net::client(), &RealRunner).await
+    orchestrate_with(tx, workspace, state, net::client(), &RealRunner).await
 }
 
 /// 各段階の実行手段。本番は `Stage::execute`、テストは結果だけを返す実装を渡す。
@@ -141,7 +141,7 @@ impl StageRunner for RealRunner {
 
 async fn orchestrate_with<R: StageRunner>(
     tx: watch::Sender<ProgressState>,
-    preflight: Preflight,
+    workspace: Workspace,
     state: State,
     client: reqwest::Client,
     runner: &R,
@@ -149,7 +149,7 @@ async fn orchestrate_with<R: StageRunner>(
     let started = Instant::now();
     let now = OffsetDateTime::now_utc();
     let plan = BootstrapPlan::compute(&state, now);
-    let mut ctx = BootstrapContext::new(state, preflight, client);
+    let mut ctx = BootstrapContext::new(state, workspace, client);
 
     let outcome = async {
         for stage in Stage::ALL {
@@ -222,9 +222,9 @@ impl Stage {
                 for component in Component::runtime_components() {
                     state::mark_checked(&mut ctx.state, component, now);
                 }
-                state::save(&ctx.preflight.state_path, &ctx.state)?;
+                state::save(&ctx.workspace.state_path, &ctx.state)?;
                 let (manifest, sums, artifact) =
-                    runtime::fetch_runtime(&ctx.preflight, &ctx.client).await?;
+                    runtime::fetch_runtime(&ctx.workspace, &ctx.client).await?;
                 ctx.runtime_manifest = Some(manifest);
                 ctx.runtime_sums = Some(sums);
                 ctx.runtime_archive = Some(artifact);
@@ -239,7 +239,7 @@ impl Stage {
                     return Ok(Outcome::Skipped);
                 };
                 let tools =
-                    runtime::verify_runtime(manifest, sums, artifact, ctx.preflight.platform)?;
+                    runtime::verify_runtime(manifest, sums, artifact, ctx.workspace.platform)?;
                 ctx.changed
                     .extend(runtime::compare_components(&ctx.local_tools(), &tools));
                 ctx.remote_tools = Some(tools);
@@ -254,7 +254,7 @@ impl Stage {
                 else {
                     return Ok(Outcome::Skipped);
                 };
-                let dir = runtime::extract_staged(&ctx.preflight, artifact, manifest, &ctx.changed)
+                let dir = runtime::extract_staged(&ctx.workspace, artifact, manifest, &ctx.changed)
                     .await?;
                 ctx.runtime_stage_dir = Some(dir);
                 Ok(Outcome::Done)
@@ -270,7 +270,7 @@ impl Stage {
                 };
                 let tools = tools.clone();
                 runtime::install_staged(
-                    &ctx.preflight,
+                    &ctx.workspace,
                     dir,
                     &ctx.changed,
                     &tools,
@@ -285,14 +285,14 @@ impl Stage {
                     return Ok(Outcome::Skipped);
                 }
                 state::mark_checked(&mut ctx.state, Component::Ytdlp, now);
-                state::save(&ctx.preflight.state_path, &ctx.state)?;
+                state::save(&ctx.workspace.state_path, &ctx.state)?;
                 let installed = ctx
                     .state
                     .component(Component::Ytdlp)
                     .installed_version
                     .clone();
                 let (tag, artifact) =
-                    ytdlp::fetch_ytdlp(&ctx.preflight, &ctx.client, &installed).await?;
+                    ytdlp::fetch_ytdlp(&ctx.workspace, &ctx.client, &installed).await?;
                 ctx.ytdlp_current = artifact.is_none();
                 ctx.ytdlp_artifact = artifact;
                 ctx.ytdlp_tag = Some(tag);
@@ -306,13 +306,12 @@ impl Stage {
                     .ytdlp_tag
                     .clone()
                     .ok_or_else(|| anyhow!("yt-dlp release tag is missing"))?;
-                ytdlp::install_ytdlp(&ctx.preflight, &artifact, &mut ctx.state, &tag, now).await?;
+                ytdlp::install_ytdlp(&ctx.workspace, &artifact, &mut ctx.state, &tag, now).await?;
                 Ok(Outcome::Done)
             }
             Stage::VersionCheck => {
                 let found =
-                    versions::check_all(&ctx.preflight.runtime_root, ctx.preflight.platform)
-                        .await?;
+                    versions::check_all(&ctx.workspace.paths, ctx.workspace.platform).await?;
                 ctx.versions = Some(found);
                 Ok(Outcome::Done)
             }
@@ -322,10 +321,10 @@ impl Stage {
 
 fn result_lines(ctx: &BootstrapContext) -> Vec<String> {
     let mut lines = vec![
-        format!("platform: {}", ctx.preflight.platform.id()),
+        format!("platform: {}", ctx.workspace.platform.id()),
         format!(
             "runtime directory: {}",
-            ctx.preflight.runtime_root.display()
+            ctx.workspace.runtime_root.display()
         ),
     ];
     if let Some(versions) = &ctx.versions {

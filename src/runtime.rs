@@ -10,8 +10,8 @@ use crate::integrity::{self, AggregateManifest, ToolVersions};
 use crate::net;
 use crate::net::DownloadedFile;
 use crate::platform;
-use crate::preflight::{self, Preflight};
 use crate::state::{self, Component, State};
+use crate::workspace::{self, Workspace};
 
 const RELEASE_API: &str =
     "https://api.github.com/repos/project-AI39/takumi-vid-dl/releases/tags/runtime-v1.0.0";
@@ -38,16 +38,16 @@ fn asset_url<'a>(release: &'a Release, name: &str) -> Result<&'a str> {
 
 /// Runtime の manifest とチェックサムを取得し、ZIP を一時ファイルへ保存する。
 pub async fn fetch_runtime(
-    preflight: &Preflight,
+    workspace: &Workspace,
     client: &reqwest::Client,
 ) -> Result<(AggregateManifest, HashMap<String, String>, DownloadedFile)> {
     let release: Release = net::fetch_json(RELEASE_API, client)
         .await
         .context("failed to fetch runtime release")?;
-    let zip_name = platform::runtime_asset(preflight.platform, preflight::RUNTIME_TAG);
+    let zip_name = platform::runtime_asset(workspace.platform, workspace::RUNTIME_TAG);
     let zip_url = asset_url(&release, &zip_name)?;
-    let sums_url = asset_url(&release, preflight::RUNTIME_SUMS)?;
-    let manifest_url = asset_url(&release, preflight::RUNTIME_MANIFEST)?;
+    let sums_url = asset_url(&release, workspace::RUNTIME_SUMS)?;
+    let manifest_url = asset_url(&release, workspace::RUNTIME_MANIFEST)?;
 
     let sums_bytes = net::download_bytes(sums_url, client).await?;
     let sums_text = String::from_utf8(sums_bytes).context("runtime checksums are not UTF-8")?;
@@ -57,7 +57,7 @@ pub async fn fetch_runtime(
     let manifest: AggregateManifest =
         serde_json::from_slice(&manifest_bytes).context("invalid runtime manifest")?;
 
-    let artifact = net::download_to_file(zip_url, client, &preflight.temp_root, &zip_name).await?;
+    let artifact = net::download_to_file(zip_url, client, &workspace.temp_root, &zip_name).await?;
     Ok((manifest, sums, artifact))
 }
 
@@ -98,12 +98,12 @@ pub fn compare_components(local: &ToolVersions, remote: &ToolVersions) -> Vec<Co
 
 /// 一時ファイルから変更対象だけを展開する。終わったら展開先ディレクトリを返す。
 pub async fn extract_staged(
-    preflight: &Preflight,
+    workspace: &Workspace,
     artifact: &DownloadedFile,
     manifest: &AggregateManifest,
     changed: &HashSet<Component>,
 ) -> Result<PathBuf> {
-    let temporary = preflight
+    let temporary = workspace
         .temp_root
         .join(format!("runtime-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
@@ -117,7 +117,7 @@ pub async fn extract_staged(
 
     if let Some(expected) = manifest
         .platforms
-        .get(preflight.platform.id())
+        .get(workspace.platform.id())
         .and_then(|value| value.runtime_manifest_sha256.as_deref())
     {
         let inner = std::fs::read(temporary.join("runtime/manifest.json"))
@@ -129,7 +129,7 @@ pub async fn extract_staged(
 
 /// 展開結果を配置し、状態を更新する。
 pub async fn install_staged(
-    preflight: &Preflight,
+    workspace: &Workspace,
     temporary: &Path,
     changed: &HashSet<Component>,
     remote: &ToolVersions,
@@ -146,7 +146,7 @@ pub async fn install_staged(
     };
 
     let source = temporary.to_path_buf();
-    let destination = preflight.app_root.clone();
+    let destination = workspace.app_root.clone();
     let selected = changed.clone();
     tokio::task::spawn_blocking(move || archive::install_atomic(&source, &destination, &selected))
         .await
@@ -169,7 +169,7 @@ pub async fn install_staged(
             state::mark_updated(state, component, version, now);
         }
     }
-    state::save(&preflight.state_path, state)
+    state::save(&workspace.state_path, state)
 }
 
 pub async fn remove_dir(path: &Path) {

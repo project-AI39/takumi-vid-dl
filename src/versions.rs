@@ -5,6 +5,7 @@ use anyhow::{anyhow, Context, Result};
 use tokio::process::Command;
 
 use crate::platform::Platform;
+use crate::workspace::RuntimePaths;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Tool {
@@ -46,22 +47,19 @@ fn executable_suffix() -> &'static str {
     }
 }
 
-pub fn tool_paths(root: &Path, platform: Platform) -> Vec<(Tool, PathBuf)> {
+pub fn tool_paths(runtime: &RuntimePaths, platform: Platform) -> Vec<(Tool, PathBuf)> {
     let suffix = executable_suffix();
-    let node = format!("node{suffix}");
-    let ffmpeg = format!("ffmpeg{suffix}");
-    let ffprobe = format!("ffprobe{suffix}");
-    let ytdlp_asset = crate::platform::ytdlp_asset(platform);
-    let ytdlp = if ytdlp_asset.ends_with(".exe") {
-        ytdlp_asset.to_string()
-    } else {
-        format!("{ytdlp_asset}{suffix}")
-    };
     vec![
-        (Tool::Node, root.join("node").join(node)),
-        (Tool::Ffmpeg, root.join("ffmpeg").join(ffmpeg)),
-        (Tool::Ffprobe, root.join("ffmpeg").join(ffprobe)),
-        (Tool::Ytdlp, root.join("yt-dlp").join(ytdlp)),
+        (Tool::Node, runtime.node_dir.join(format!("node{suffix}"))),
+        (
+            Tool::Ffmpeg,
+            runtime.ffmpeg_dir.join(format!("ffmpeg{suffix}")),
+        ),
+        (
+            Tool::Ffprobe,
+            runtime.ffmpeg_dir.join(format!("ffprobe{suffix}")),
+        ),
+        (Tool::Ytdlp, runtime.ytdlp_exe(platform)),
     ]
 }
 
@@ -109,9 +107,9 @@ pub fn first_line(output: &str, keep_all: bool) -> String {
     }
 }
 
-pub async fn check_all(root: &Path, platform: Platform) -> Result<Vec<VersionLine>> {
+pub async fn check_all(runtime: &RuntimePaths, platform: Platform) -> Result<Vec<VersionLine>> {
     let mut results = Vec::new();
-    for (tool, path) in tool_paths(root, platform) {
+    for (tool, path) in tool_paths(runtime, platform) {
         let text = run_version(tool, &path).await?;
         results.push(VersionLine { tool, text });
     }
@@ -157,7 +155,7 @@ mod tests {
 
     #[test]
     fn versions_maps_four_tool_paths() {
-        let paths = tool_paths(Path::new("root"), Platform::WindowsX64);
+        let paths = tool_paths(&RuntimePaths::new(Path::new("root")), Platform::WindowsX64);
         assert_eq!(paths.len(), 4);
         assert_eq!(paths[0].0, Tool::Node);
         assert_eq!(paths[0].1, Path::new("root/node/node.exe"));
