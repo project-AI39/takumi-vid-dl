@@ -5,6 +5,7 @@ use crate::phase::PhaseRunner;
 use crate::platform;
 use crate::progress::{
     Completion, EventShape, EventSink, ProgressEvent, ProgressState, ResultKey, StageStatus,
+    StepRef,
 };
 use crate::state::State;
 use crate::versions::{Tool, VersionLine};
@@ -84,8 +85,8 @@ where
         &Stage::ALL
     }
 
-    fn step_stage(step: Stage) -> Stage {
-        step
+    fn step_ref(step: Stage) -> StepRef {
+        StepRef::Bootstrap(step)
     }
 
     fn run<'a>(
@@ -239,26 +240,32 @@ fn expected_shapes(script: &[ScriptOutcome; 8]) -> Vec<EventShape> {
     let limit = first_fail.unwrap_or(8);
     for index in 0..limit {
         let stage = Stage::ALL[index];
-        shapes.push(EventShape::StepStarted(stage));
+        shapes.push(EventShape::StepStarted(StepRef::Bootstrap(stage)));
         let completion = match script[index] {
             ScriptOutcome::Done => Completion::Success,
             ScriptOutcome::Skipped => Completion::Skipped,
             ScriptOutcome::Failed => unreachable!(),
         };
-        shapes.push(EventShape::StepCompleted(stage, completion));
+        shapes.push(EventShape::StepCompleted(
+            StepRef::Bootstrap(stage),
+            completion,
+        ));
     }
     match first_fail {
         Some(index) => {
             let stage = Stage::ALL[index];
             let message = failure_message(stage);
-            shapes.push(EventShape::StepStarted(stage));
+            shapes.push(EventShape::StepStarted(StepRef::Bootstrap(stage)));
             shapes.push(EventShape::StepCompleted(
-                stage,
+                StepRef::Bootstrap(stage),
                 Completion::Failed(message.clone()),
             ));
             shapes.push(EventShape::Failed(Phase::Bootstrap, message));
             for rest in Stage::ALL.iter().skip(index + 1) {
-                shapes.push(EventShape::StepCompleted(*rest, Completion::Aborted));
+                shapes.push(EventShape::StepCompleted(
+                    StepRef::Bootstrap(*rest),
+                    Completion::Aborted,
+                ));
             }
             shapes.push(EventShape::Finished);
         }
@@ -548,29 +555,29 @@ async fn stages_publish_running_then_terminal() {
         let starts = events
             .iter()
             .filter(
-                |event| matches!(event, ProgressEvent::StepStarted { stage: s, .. } if s == stage),
+                |event| matches!(event, ProgressEvent::StepStarted { step: StepRef::Bootstrap(s), .. } if *s == *stage),
             )
             .count();
         let terminals = events
             .iter()
-            .filter(|event| matches!(event, ProgressEvent::StepCompleted { stage: s, .. } if s == stage))
+            .filter(|event| matches!(event, ProgressEvent::StepCompleted { step: StepRef::Bootstrap(s), .. } if *s == *stage))
             .count();
         assert_eq!(starts, 1, "stage {index} started exactly once");
         assert_eq!(terminals, 1, "stage {index} terminal exactly once");
         let start = events
             .iter()
             .position(
-                |event| matches!(event, ProgressEvent::StepStarted { stage: s, .. } if s == stage),
+                |event| matches!(event, ProgressEvent::StepStarted { step: StepRef::Bootstrap(s), .. } if *s == *stage),
             )
             .unwrap();
         let terminal = events
             .iter()
-            .position(|event| matches!(event, ProgressEvent::StepCompleted { stage: s, .. } if s == stage))
+            .position(|event| matches!(event, ProgressEvent::StepCompleted { step: StepRef::Bootstrap(s), .. } if *s == *stage))
             .unwrap();
         assert!(start < terminal, "stage {index}: start precedes terminal");
     }
     assert!(!events.iter().any(
-        |event| matches!(event, ProgressEvent::StepStarted { stage, .. } if *stage == Stage::ALL[3])
+        |event| matches!(event, ProgressEvent::StepStarted { step: StepRef::Bootstrap(stage), .. } if *stage == Stage::ALL[3])
     ), "no stage starts after failure");
 }
 

@@ -3,7 +3,7 @@ use std::future::Future;
 use anyhow::Result;
 use time::OffsetDateTime;
 
-use crate::progress::{Completion, EventSink, Outcome, Phase, ProgressEvent, ResultData, Stage};
+use crate::progress::{Completion, EventSink, Outcome, Phase, ProgressEvent, ResultData, StepRef};
 
 /// フェーズごとの段階実行手段。run_phase が共通の fail-fast 制御を提供する。
 pub trait PhaseRunner {
@@ -14,8 +14,8 @@ pub trait PhaseRunner {
 
     fn steps() -> &'static [Self::Step];
 
-    /// イベント表示に使う段階identifiers。bootstrap 以外は当面ダミー値を返す。
-    fn step_stage(step: Self::Step) -> Stage;
+    /// イベント表示に使う段階 identifier を返す。
+    fn step_ref(step: Self::Step) -> StepRef;
 
     fn run<'a>(
         &'a self,
@@ -37,21 +37,21 @@ pub async fn run_phase<P: PhaseRunner>(
 ) -> Result<()> {
     for step in P::steps() {
         let before = partial(ctx);
-        let stage = P::step_stage(*step);
+        let reference = P::step_ref(*step);
         sink.emit(ProgressEvent::StepStarted {
             phase: P::PHASE,
-            stage,
+            step: reference,
         });
         let outcome = runner.run(*step, ctx, sink, before.clone(), now).await;
         match outcome {
             Ok(Outcome::Done) => sink.emit(ProgressEvent::StepCompleted {
                 phase: P::PHASE,
-                stage,
+                step: reference,
                 completion: Completion::Success,
             }),
             Ok(Outcome::Skipped) => sink.emit(ProgressEvent::StepCompleted {
                 phase: P::PHASE,
-                stage,
+                step: reference,
                 completion: Completion::Skipped,
             }),
             Err(error) => {
@@ -59,7 +59,7 @@ pub async fn run_phase<P: PhaseRunner>(
                 let elapsed = before.elapsed;
                 sink.emit(ProgressEvent::StepCompleted {
                     phase: P::PHASE,
-                    stage,
+                    step: reference,
                     completion: Completion::Failed(message.clone()),
                 });
                 for row in before.rows {
@@ -76,7 +76,7 @@ pub async fn run_phase<P: PhaseRunner>(
                 for rest in P::steps().iter().skip(index + 1) {
                     sink.emit(ProgressEvent::StepCompleted {
                         phase: P::PHASE,
-                        stage: P::step_stage(*rest),
+                        step: P::step_ref(*rest),
                         completion: Completion::Aborted,
                     });
                 }

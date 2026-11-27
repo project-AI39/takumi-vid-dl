@@ -4,7 +4,7 @@ use anyhow::Result;
 use time::OffsetDateTime;
 
 use crate::phase::PhaseRunner;
-use crate::progress::{EventSink, Outcome, Phase, ResultData, Stage};
+use crate::progress::{EventSink, Outcome, Phase, ResultData, StepRef};
 
 /// 将来 URL と yt-dlp 引数を保持する入力。この change では空の型だけを用意する。
 #[derive(Clone, Debug, Default)]
@@ -16,6 +16,14 @@ pub struct DownloadRequest {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DownloadStep {
     Prepare,
+}
+
+impl DownloadStep {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Prepare => "prepare",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -35,11 +43,8 @@ impl PhaseRunner for DownloadRunner {
         &[DownloadStep::Prepare]
     }
 
-    /// 骨格段階はイベント表示に 8 段階の先頭を使う。実装時に専用段階へ置換する。
-    fn step_stage(step: DownloadStep) -> Stage {
-        match step {
-            DownloadStep::Prepare => Stage::OsDetection,
-        }
+    fn step_ref(step: DownloadStep) -> StepRef {
+        StepRef::Download(step.label())
     }
 
     fn run<'a>(

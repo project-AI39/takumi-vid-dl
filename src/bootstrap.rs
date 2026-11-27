@@ -10,7 +10,7 @@ use crate::integrity::{AggregateManifest, ToolVersions};
 use crate::net::DownloadedFile;
 use crate::phase::{self, PhaseRunner};
 use crate::progress::{
-    EventSink, Outcome, Phase, ProgressEvent, ResultData, ResultKey, ResultRow, Stage,
+    EventSink, Outcome, Phase, ProgressEvent, ResultData, ResultKey, ResultRow, Stage, StepRef,
 };
 use crate::state::{self, Component, State};
 use crate::versions::VersionLine;
@@ -113,8 +113,8 @@ impl PhaseRunner for BootstrapRunner {
         &Stage::ALL
     }
 
-    fn step_stage(step: Stage) -> Stage {
-        step
+    fn step_ref(step: Stage) -> StepRef {
+        StepRef::Bootstrap(step)
     }
 
     fn run<'a>(

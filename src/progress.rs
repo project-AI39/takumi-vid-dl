@@ -120,6 +120,13 @@ pub enum Phase {
     Download,
 }
 
+/// 段階の表示単位。bootstrap は既存の8段階、download は専用ラベルを保持する。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StepRef {
+    Bootstrap(Stage),
+    Download(&'static str),
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Completion {
     Success,
@@ -135,11 +142,11 @@ pub enum ProgressEvent {
     },
     StepStarted {
         phase: Phase,
-        stage: Stage,
+        step: StepRef,
     },
     StepCompleted {
         phase: Phase,
-        stage: Stage,
+        step: StepRef,
         completion: Completion,
     },
     ResultRow {
@@ -162,8 +169,8 @@ pub enum ProgressEvent {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum EventShape {
     PhaseStarted(Phase),
-    StepStarted(Stage),
-    StepCompleted(Stage, Completion),
+    StepStarted(StepRef),
+    StepCompleted(StepRef, Completion),
     ResultRow(ResultKey),
     PhaseCompleted(Phase),
     Failed(Phase, String),
@@ -174,10 +181,10 @@ impl ProgressEvent {
     pub fn shape(&self) -> EventShape {
         match self {
             Self::PhaseStarted { phase } => EventShape::PhaseStarted(*phase),
-            Self::StepStarted { stage, .. } => EventShape::StepStarted(*stage),
+            Self::StepStarted { step, .. } => EventShape::StepStarted(*step),
             Self::StepCompleted {
-                stage, completion, ..
-            } => EventShape::StepCompleted(*stage, completion.clone()),
+                step, completion, ..
+            } => EventShape::StepCompleted(*step, completion.clone()),
             Self::ResultRow { row } => EventShape::ResultRow(row.key),
             Self::PhaseCompleted { phase, .. } => EventShape::PhaseCompleted(*phase),
             Self::Failed { phase, message } => EventShape::Failed(*phase, message.clone()),
@@ -223,11 +230,13 @@ impl ProgressState {
     pub fn apply(&mut self, event: ProgressEvent) {
         match event {
             ProgressEvent::PhaseStarted { .. } | ProgressEvent::PhaseCompleted { .. } => {}
-            ProgressEvent::StepStarted { stage, .. } => {
-                self.set(stage, StageStatus::Running);
+            ProgressEvent::StepStarted { step, .. } => {
+                if let StepRef::Bootstrap(stage) = step {
+                    self.set(stage, StageStatus::Running);
+                }
             }
             ProgressEvent::StepCompleted {
-                stage, completion, ..
+                step, completion, ..
             } => {
                 let status = match completion {
                     Completion::Success => StageStatus::Success,
@@ -235,7 +244,9 @@ impl ProgressState {
                     Completion::Aborted => StageStatus::Aborted,
                     Completion::Failed(message) => StageStatus::Failed(message),
                 };
-                self.set(stage, status);
+                if let StepRef::Bootstrap(stage) = step {
+                    self.set(stage, status);
+                }
             }
             ProgressEvent::ResultRow { row } => {
                 let result = self.result.get_or_insert_with(|| ResultData::default());

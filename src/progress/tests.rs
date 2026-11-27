@@ -38,27 +38,27 @@ fn apply_runs_start_then_terminal_and_keeps_partial_result() {
     let mut state = ProgressState::default();
     state.apply(ProgressEvent::StepStarted {
         phase: Phase::Bootstrap,
-        stage: Stage::OsDetection,
+        step: StepRef::Bootstrap(Stage::OsDetection),
     });
     assert_eq!(state.stages[0].1, StageStatus::Running);
     state.apply(ProgressEvent::StepCompleted {
         phase: Phase::Bootstrap,
-        stage: Stage::OsDetection,
+        step: StepRef::Bootstrap(Stage::OsDetection),
         completion: Completion::Success,
     });
     assert_eq!(state.stages[0].1, StageStatus::Success);
     state.apply(ProgressEvent::StepStarted {
         phase: Phase::Bootstrap,
-        stage: Stage::RuntimeDownload,
+        step: StepRef::Bootstrap(Stage::RuntimeDownload),
     });
     state.apply(ProgressEvent::StepCompleted {
         phase: Phase::Bootstrap,
-        stage: Stage::RuntimeDownload,
+        step: StepRef::Bootstrap(Stage::RuntimeDownload),
         completion: Completion::Failed("boom".into()),
     });
     state.apply(ProgressEvent::StepCompleted {
         phase: Phase::Bootstrap,
-        stage: Stage::RuntimeChecksum,
+        step: StepRef::Bootstrap(Stage::RuntimeChecksum),
         completion: Completion::Aborted,
     });
     state.apply(ProgressEvent::ResultRow {

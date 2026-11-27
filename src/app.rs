@@ -1,11 +1,14 @@
 use anyhow::{Context, Result};
+use time::OffsetDateTime;
 use tokio::sync::watch;
 
 use crate::bootstrap;
 use crate::cli;
+use crate::download;
 use crate::net;
+use crate::phase;
 use crate::platform;
-use crate::progress::ProgressState;
+use crate::progress::{ProgressState, ResultData};
 use crate::state;
 use crate::ui;
 use crate::workspace;
@@ -27,8 +30,22 @@ pub async fn run() -> Result<Vec<String>> {
 
     let lines = bootstrap::run(&tx, workspace, state, net::client()).await;
 
-    // この change では download phase はまだ存在しない。
-    let _ = args;
+    if lines.is_ok() && args.has_url() {
+        let mut ctx = download::DownloadContext {
+            request: download::DownloadRequest {
+                url: args.url.clone(),
+                ytdlp_args: args.ytdlp_args.clone(),
+            },
+        };
+        phase::run_phase(
+            &mut ctx,
+            &download::DownloadRunner,
+            &tx,
+            OffsetDateTime::now_utc(),
+            |_| ResultData::default(),
+        )
+        .await?;
+    }
 
     drop(tx);
     ui_task.await.context("ui task failed")??;
