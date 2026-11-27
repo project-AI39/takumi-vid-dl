@@ -1,19 +1,9 @@
-use std::collections::HashMap;
 use std::future::Future;
-use std::io::{stdout, IsTerminal};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::io::{stdout, IsTerminal, Write};
 
 use anyhow::Result;
-use crossterm::terminal;
-use ratatui::backend::CrosstermBackend;
-use ratatui::layout::{Constraint, Layout};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Gauge, Paragraph};
-use ratatui::{Frame, Terminal};
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TryRecvError;
 
 use crate::http::Progress;
 
@@ -36,16 +26,6 @@ impl Stage {
             Stage::Versions => "Versions",
         }
     }
-
-    pub fn all() -> [Stage; 5] {
-        [
-            Stage::Preflight,
-            Stage::PlatformDetect,
-            Stage::Runtime,
-            Stage::Ytdlp,
-            Stage::Versions,
-        ]
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -65,15 +45,6 @@ impl StageStatus {
             StageStatus::Failed(message) => format!("failed: {message}"),
         }
     }
-
-    fn color(&self) -> Color {
-        match self {
-            StageStatus::Pending => Color::Gray,
-            StageStatus::Running => Color::Yellow,
-            StageStatus::Success => Color::Green,
-            StageStatus::Failed(_) => Color::Red,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -85,119 +56,134 @@ pub enum Event {
 
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
-    pub stages: HashMap<Stage, StageStatus>,
+    pub stage: Option<(Stage, StageStatus)>,
     pub progress: Option<Progress>,
-    pub log: String,
+    pub log: Option<String>,
 }
 
-pub struct TerminalGuard {
-    active: Arc<AtomicBool>,
-    real: bool,
+pub struct LineProgress<W: Write> {
+    writer: W,
+    last_width: usize,
 }
 
-impl TerminalGuard {
-    pub fn new() -> Result<Self> {
-        terminal::enable_raw_mode()?;
-        Ok(Self {
-            active: Arc::new(AtomicBool::new(true)),
-            real: true,
-        })
-    }
-
-    pub fn for_test(active: Arc<AtomicBool>) -> Self {
-        active.store(true, Ordering::SeqCst);
+impl<W: Write> LineProgress<W> {
+    pub fn new(writer: W) -> Self {
         Self {
-            active,
-            real: false,
+            writer,
+            last_width: 0,
         }
     }
 
-    pub fn is_active(&self) -> bool {
-        self.active.load(Ordering::SeqCst)
+    pub fn write_status(&mut self, text: &str) -> Result<()> {
+        writeln!(self.writer, "{text}")?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    pub fn write_line(&mut self, text: &str) -> Result<()> {
+        let width = text.chars().count();
+        let padding = self.last_width.saturating_sub(width);
+        write!(self.writer, "\r{}{}\r", text, " ".repeat(padding))?;
+        self.writer.flush()?;
+        self.last_width = width;
+        Ok(())
+    }
+
+    pub fn clear(&mut self) -> Result<()> {
+        if self.last_width > 0 {
+            write!(self.writer, "\r{}\r", " ".repeat(self.last_width))?;
+            self.writer.flush()?;
+            self.last_width = 0;
+        }
+        Ok(())
+    }
+
+    pub fn finish(&mut self, lines: &[String]) -> Result<()> {
+        if self.last_width > 0 {
+            write!(self.writer, "\r{}\r\n", " ".repeat(self.last_width))?;
+        }
+        for line in lines {
+            writeln!(self.writer, "{line}")?;
+        }
+        self.writer.flush()?;
+        self.last_width = 0;
+        Ok(())
     }
 }
 
-impl Drop for TerminalGuard {
-    fn drop(&mut self) {
-        if self.real {
-            let _ = crossterm::terminal::disable_raw_mode();
-        }
-        self.active.store(false, Ordering::SeqCst);
-    }
-}
-
-pub fn render(frame: &mut Frame, snapshot: &Snapshot) {
-    let chunks = Layout::vertical([
-        Constraint::Length(8),
-        Constraint::Length(3),
-        Constraint::Length(3),
-    ])
-    .split(frame.area());
-
-    let stage_lines: Vec<Line> = Stage::all()
-        .iter()
-        .map(|stage| {
-            let status = snapshot
-                .stages
-                .get(stage)
-                .cloned()
-                .unwrap_or(StageStatus::Pending);
-            Line::from(vec![
-                Span::styled(
-                    format!("{:<14}", stage.label()),
-                    Style::default().add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(status.label(), Style::default().fg(status.color())),
-            ])
-        })
-        .collect();
-    frame.render_widget(
-        Paragraph::new(stage_lines).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(" takumi-vid-dl bootstrap "),
-        ),
-        chunks[0],
-    );
-
-    let (label, ratio) = match &snapshot.progress {
-        Some(progress) => {
-            let ratio = match progress.total {
-                Some(total) if total > 0 => (progress.received as f64 / total as f64).min(1.0),
-                _ => 0.0,
-            };
-            (format!("{}: {}", progress.label, progress.received), ratio)
-        }
-        None => ("waiting".to_string(), 0.0),
+fn status_line(snapshot: &Snapshot) -> String {
+    let status = match &snapshot.stage {
+        Some((stage, status)) => format!("{}: {}", stage.label(), status.label()),
+        None => "Bootstrapping".to_string(),
     };
-    frame.render_widget(
-        Gauge::default()
-            .block(Block::default().borders(Borders::ALL).title(" progress "))
-            .gauge_style(Style::default().fg(Color::Cyan))
-            .ratio(ratio)
-            .label(label),
-        chunks[1],
-    );
+    match &snapshot.log {
+        Some(log) if !log.is_empty() => format!("{status} - {log}"),
+        _ => status,
+    }
+}
 
-    frame.render_widget(
-        Paragraph::new(snapshot.log.clone())
-            .block(Block::default().borders(Borders::ALL).title(" status ")),
-        chunks[2],
-    );
+fn progress_line(snapshot: &Snapshot) -> Option<String> {
+    let progress = snapshot.progress.as_ref()?;
+    match progress.total {
+        Some(total) if total > 0 => {
+            let percent = ((progress.received as f64 / total as f64) * 100.0).floor() as u64;
+            let percent = percent.min(100);
+            let filled = (percent / 10) as usize;
+            Some(format!(
+                "{} [{}{}] {}%",
+                progress.label,
+                "#".repeat(filled),
+                "-".repeat(10 - filled),
+                percent
+            ))
+        }
+        _ => Some(format!(
+            "{} [----------] {} MB",
+            progress.label,
+            progress.received / (1024 * 1024)
+        )),
+    }
 }
 
 fn apply_event(snapshot: &mut Snapshot, event: Event) {
     match event {
-        Event::Stage(stage, status) => {
-            snapshot.stages.insert(stage, status);
-        }
-        Event::Progress(progress) => {
-            snapshot.progress = Some(progress);
-        }
-        Event::Log(message) => {
-            snapshot.log = message;
+        Event::Stage(stage, status) => snapshot.stage = Some((stage, status)),
+        Event::Progress(progress) => snapshot.progress = Some(progress),
+        Event::Log(message) => snapshot.log = Some(message),
+    }
+}
+
+fn drain_events(rx: &mut mpsc::Receiver<Event>, snapshot: &mut Snapshot) -> bool {
+    loop {
+        match rx.try_recv() {
+            Ok(event) => apply_event(snapshot, event),
+            Err(TryRecvError::Empty) => return true,
+            Err(TryRecvError::Disconnected) => return false,
         }
     }
+}
+
+fn render_current<W: Write>(
+    ui: &mut LineProgress<W>,
+    snapshot: &Snapshot,
+    last_status: &mut Option<String>,
+    last_progress: &mut Option<String>,
+) -> Result<()> {
+    let status = status_line(snapshot);
+    if last_status.as_deref() != Some(status.as_str()) {
+        ui.write_status(&status)?;
+        *last_status = Some(status);
+    }
+
+    let progress = progress_line(snapshot);
+    if last_progress != &progress {
+        match &progress {
+            Some(text) => ui.write_line(text)?,
+            None => ui.clear()?,
+        }
+        *last_progress = progress;
+    }
+    Ok(())
 }
 
 pub async fn run<T>(rx: &mut mpsc::Receiver<Event>, task: T) -> Result<Vec<String>>
@@ -212,55 +198,61 @@ where
             if events_open {
                 tokio::select! {
                     event = rx.recv() => {
-                        match event {
-                            Some(event) => {
-                                let mut snapshot = Snapshot::default();
-                                apply_event(&mut snapshot, event);
-                            }
-                            None => events_open = false,
+                        if event.is_none() {
+                            events_open = false;
                         }
                     }
-                    result = &mut task => return result,
+                    result = &mut task => {
+                        let completed = result;
+                        if let Ok(lines) = &completed {
+                            for line in lines {
+                                println!("{line}");
+                            }
+                        }
+                        return completed;
+                    }
                 }
             } else {
-                return task.await;
+                let completed = task.await;
+                if let Ok(lines) = &completed {
+                    for line in lines {
+                        println!("{line}");
+                    }
+                }
+                return completed;
             }
         }
     }
 
-    let _guard = TerminalGuard::new()?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
+    let mut ui = LineProgress::new(stdout());
     let mut snapshot = Snapshot::default();
-    let mut ticker = tokio::time::interval(Duration::from_millis(100));
-    let mut events_open = true;
+    let mut last_status = Some(status_line(&snapshot));
+    let mut last_progress: Option<String> = None;
+    let mut events_open;
 
     loop {
+        events_open = drain_events(rx, &mut snapshot);
+        render_current(&mut ui, &snapshot, &mut last_status, &mut last_progress)?;
+
         if events_open {
             tokio::select! {
                 event = rx.recv() => {
-                    match event {
-                        Some(event) => apply_event(&mut snapshot, event),
-                        None => events_open = false,
-                    }
-                }
-                _ = ticker.tick() => {
-                    terminal.draw(|frame| render(frame, &snapshot))?;
+                    let _ = event;
                 }
                 result = &mut task => {
-                    terminal.draw(|frame| render(frame, &snapshot))?;
-                    return result;
+                    let _ = drain_events(rx, &mut snapshot);
+                    render_current(&mut ui, &snapshot, &mut last_status, &mut last_progress)?;
+                    let completed = result;
+                    let lines = completed.as_ref().cloned().unwrap_or_default();
+                    ui.finish(&lines)?;
+                    return completed;
                 }
             }
         } else {
-            tokio::select! {
-                _ = ticker.tick() => {
-                    terminal.draw(|frame| render(frame, &snapshot))?;
-                }
-                result = &mut task => {
-                    terminal.draw(|frame| render(frame, &snapshot))?;
-                    return result;
-                }
-            }
+            let completed = task.await;
+            let lines = completed.as_ref().cloned().unwrap_or_default();
+            ui.finish(&lines)?;
+            return completed;
         }
     }
 }
@@ -268,43 +260,115 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::backend::TestBackend;
-    use ratatui::Terminal;
 
     #[test]
-    fn terminal_guard_restores_on_normal_drop() {
-        let active = Arc::new(AtomicBool::new(false));
-        {
-            let guard = TerminalGuard::for_test(active.clone());
-            assert!(guard.is_active());
-        }
-        assert!(!active.load(Ordering::SeqCst));
+    fn status_line_includes_failure_reason() {
+        let snapshot = Snapshot {
+            stage: Some((Stage::Ytdlp, StageStatus::Failed("asset not found".into()))),
+            progress: None,
+            log: None,
+        };
+        assert_eq!(status_line(&snapshot), "yt-dlp: failed: asset not found");
     }
 
     #[test]
-    fn terminal_guard_restores_on_panic_path() {
-        let active = Arc::new(AtomicBool::new(false));
-        let result = std::panic::catch_unwind(|| {
-            let guard = TerminalGuard::for_test(active.clone());
-            assert!(guard.is_active());
-            panic!("simulated failure");
-        });
-        assert!(result.is_err());
-        assert!(!active.load(Ordering::SeqCst));
+    fn progress_line_uses_text_bar_and_integer_percent() {
+        let snapshot = Snapshot {
+            stage: None,
+            progress: Some(Progress {
+                label: "runtime".into(),
+                received: 500,
+                total: Some(1000),
+                done: false,
+            }),
+            log: None,
+        };
+        assert_eq!(
+            progress_line(&snapshot).unwrap(),
+            "runtime [#####-----] 50%"
+        );
+
+        let snapshot = Snapshot {
+            progress: Some(Progress {
+                label: "runtime".into(),
+                received: 501,
+                total: Some(1000),
+                done: false,
+            }),
+            ..Snapshot::default()
+        };
+        assert_eq!(
+            progress_line(&snapshot).unwrap(),
+            "runtime [#####-----] 50%"
+        );
+    }
+
+    #[test]
+    fn line_progress_writes_carriage_return_and_clears() {
+        let mut buffer = Vec::new();
+        {
+            let mut ui = LineProgress::new(&mut buffer);
+            ui.write_line("short").unwrap();
+            ui.write_line("[#####-----] 50%").unwrap();
+            ui.clear().unwrap();
+        }
+        let output = String::from_utf8(buffer).unwrap();
+        assert!(output.contains("\rshort\r"));
+        assert!(output.contains("\r[#####-----] 50%\r"));
+        assert!(output.ends_with('\r'));
+        let cleared = output.rsplit('\r').nth(1).unwrap_or("");
+        assert_eq!(cleared.len(), "[#####-----] 50%".len());
+        assert!(cleared.chars().all(|c| c == ' '));
+        assert!(!output.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn line_progress_pads_shorter_lines() {
+        let mut buffer = Vec::new();
+        {
+            let mut ui = LineProgress::new(&mut buffer);
+            ui.write_line("a much longer progress line").unwrap();
+            ui.write_line("short").unwrap();
+        }
+        let output = String::from_utf8(buffer).unwrap();
+        let expected = format!("\rshort{}\r", " ".repeat(22));
+        assert!(output.contains(&expected));
+        assert!(!output.contains('\u{1b}'));
+    }
+
+    #[test]
+    fn line_progress_finish_clears_and_prints_final_lines() {
+        let mut buffer = Vec::new();
+        {
+            let mut ui = LineProgress::new(&mut buffer);
+            ui.write_line("windows-x64.zip [#######---] 79%").unwrap();
+            ui.finish(&["platform: windows-x64".to_string()]).unwrap();
+        }
+        let output = String::from_utf8(buffer).unwrap();
+        assert!(output.contains("\rwindows-x64.zip [#######---] 79%\r"));
+        assert!(output.contains("platform: windows-x64\n"));
+        assert!(!output.contains("platform: windows-x64 "));
+        assert!(!output.contains('\u{1b}'));
     }
 
     #[tokio::test]
-    async fn ui_applies_progress_event() {
+    async fn ui_drains_pending_events_before_finish() {
+        let (tx, mut rx) = mpsc::channel(8);
+        tx.send(Event::Progress(Progress {
+            label: "runtime".into(),
+            received: 100,
+            total: Some(100),
+            done: true,
+        }))
+        .await
+        .unwrap();
+        drop(tx);
+
         let mut snapshot = Snapshot::default();
-        apply_event(
-            &mut snapshot,
-            Event::Progress(Progress {
-                label: "runtime".into(),
-                received: 42,
-                total: Some(100),
-            }),
-        );
-        assert_eq!(snapshot.progress.unwrap().received, 42);
+        assert!(!drain_events(&mut rx, &mut snapshot));
+        let progress = snapshot.progress.unwrap();
+        assert!(progress.done);
+        assert_eq!(progress.received, progress.total.unwrap());
     }
 
     #[tokio::test]
@@ -314,34 +378,5 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(lines, vec!["done"]);
-    }
-
-    #[test]
-    fn ui_renders_stages_and_progress() {
-        let backend = TestBackend::new(80, 20);
-        let mut terminal = Terminal::new(backend).unwrap();
-        let mut snapshot = Snapshot::default();
-        snapshot
-            .stages
-            .insert(Stage::PlatformDetect, StageStatus::Running);
-        snapshot.stages.insert(Stage::Runtime, StageStatus::Success);
-        snapshot.progress = Some(Progress {
-            label: "runtime".into(),
-            received: 50,
-            total: Some(100),
-        });
-        snapshot.log = "checking assets".into();
-
-        terminal.draw(|frame| render(frame, &snapshot)).unwrap();
-        let buffer = terminal.backend().buffer();
-        let text = buffer
-            .content
-            .iter()
-            .map(|cell| cell.symbol())
-            .collect::<String>();
-        assert!(text.contains("OS detection"));
-        assert!(text.contains("Runtime"));
-        assert!(text.contains("runtime: 50"));
-        assert!(text.contains("checking assets"));
     }
 }

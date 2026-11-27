@@ -1,14 +1,7 @@
 #[tokio::main]
 async fn main() {
-    match takumi_vid_dl::bootstrap::run().await {
-        Ok(lines) => {
-            for line in lines {
-                println!("{line}");
-            }
-        }
-        Err(error) => {
-            eprintln!("error: {error:#}");
-            std::process::exit(1);
-        }
+    if let Err(error) = takumi_vid_dl::bootstrap::run().await {
+        eprintln!("error: {error:#}");
+        std::process::exit(1);
     }
 }

@@ -16,6 +16,7 @@ pub struct Progress {
     pub label: String,
     pub received: u64,
     pub total: Option<u64>,
+    pub done: bool,
 }
 
 #[derive(Debug)]
@@ -129,11 +130,21 @@ pub async fn download_stream(
             label: label.to_string(),
             received,
             total,
+            done: false,
         };
         if tx.send(event).await.is_err() {
             break;
         }
     }
+    let final_received = total.unwrap_or(received);
+    let _ = tx
+        .send(Progress {
+            label: label.to_string(),
+            received: final_received,
+            total,
+            done: true,
+        })
+        .await;
     Ok(bytes)
 }
 
@@ -226,9 +237,13 @@ mod tests {
         server.await.unwrap();
 
         assert_eq!(bytes, b"hello");
-        let event = rx.recv().await.expect("progress event");
-        assert_eq!(event.label, "test-asset");
-        assert_eq!(event.received, 5);
-        assert_eq!(event.total, Some(5));
+        let events: Vec<Progress> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(events.len() >= 2);
+        assert!(events.iter().all(|event| event.label == "test-asset"));
+        assert_eq!(events.iter().filter(|event| event.done).count(), 1);
+        let last = events.last().unwrap();
+        assert!(last.done);
+        assert_eq!(last.received, 5);
+        assert_eq!(last.total, Some(5));
     }
 }
