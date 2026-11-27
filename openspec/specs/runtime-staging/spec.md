@@ -2,13 +2,13 @@
 
 ## Purpose
 
-検証済みの Node.js、FFmpeg、ffprobe を OS/ARCH ごとに整理し、後続の ZIP 化と手動リリースで利用できるランタイムディレクトリを提供する。
+検証済みの Node.js、FFmpeg、ffprobe を6プラットフォーム分の runtime ディレクトリに整理する。`STAGING_ROOT` は呼び出し側が指定する staging 出力のルートとする。
 
 ## Requirements
 
 ### Requirement: プラットフォーム別 staging ディレクトリ
 
-システムは `新しいフォルダー/runtime-packages/` 配下に、Windows x64、Windows ARM64、Linux x64、Linux ARM64、macOS x64、macOS ARM64 の6ディレクトリを `runtime/` サブディレクトリ付きで作成しなければならない（SHALL）。
+システムは指定された `STAGING_ROOT` 配下に6プラットフォーム分の `<platform>/runtime/` を作成しなければならない（SHALL）。
 
 #### Scenario: 6プラットフォームの作成
 
@@ -40,7 +40,7 @@
 
 ### Requirement: OS/ARCH の対応付け
 
-システムは Node.js と FFmpeg / ffprobe を対象プラットフォームのアーキテクチャに対応する archive から配置しなければならない（SHALL）。macOS ARM64 では Martin Riedl の `(1)` 付き ZIP、macOS x64 では無印 ZIP を使用しなければならない（SHALL）。
+システムは Node.js と FFmpeg / ffprobe を対象プラットフォームのアーキテクチャに対応する archive から配置し、配置後の実行ファイルまたはメタデータでアーキテクチャを照合しなければならない（SHALL）。
 
 #### Scenario: macOS ARM64 の選択
 
@@ -65,18 +65,18 @@ staging は yt-dlp 連携に必要な実行ファイル、ライセンス、ソ�
 - **WHEN** staging ディレクトリの内容を検査する
 - **THEN** `node_modules`、`doc`、`ffplay`、インストーラー用ファイルが存在しない
 
-### Requirement: source archive の保持
+### Requirement: staging 処理中の入力保持
 
-システムは staging 作成時に既存の source archive を変更、移動、削除してはならない（SHALL NOT）。
+staging 処理は入力 source archive と `STAGING_ROOT` 外の既存ファイルを変更、移動、削除してはならない（SHALL NOT）。公開後のローカル整理はこの capability の対象外とする。
 
 #### Scenario: 元ファイルの保持
 
 - **WHEN** staging 作成が正常終了する
-- **THEN** `新しいフォルダー/` 直下の既存 source archive は元の内容とパスのまま残る
+- **THEN** 入力 source archive は元の内容とパスのまま残る
 
 ### Requirement: ZIP 化前の境界
 
-この capability は ZIP、checksum 一覧、GitHub Releases 用成果物を作成してはならない（SHALL NOT）。成果物は後続の手動 ZIP 化の入力となる整理済みディレクトリに限定する。
+この capability は ZIP、checksum 一覧、GitHub Releases 用成果物を作成してはならない（SHALL NOT）。
 
 #### Scenario: staging 完了時点
 

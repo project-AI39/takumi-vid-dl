@@ -2,13 +2,13 @@
 
 ## Purpose
 
-検証済みの runtime ZIP とメタデータを GitHub CLI で draft release へ安全に配置し、公開前に asset 構成と整合性を確認できるようにする。
+検証済み runtime ZIP とメタデータを GitHub Releases へ配置し、draft レビュー、人が明示承認する公開、公開後の整合性確認を提供する。`RELEASE_TAG` はパッケージングと共通のリリース識別子とする。
 
 ## Requirements
 
 ### Requirement: ローカル asset の preflight 検証
 
-システムは GitHub へアクセスする前に、6 ZIP、SHA256SUMS、集約 manifest の8ファイルが存在し、SHA256SUMS と集約 manifest が実 ZIP のハッシュ・サイズと一致することを検証しなければならない（SHALL）。
+システムは GitHub へアクセスする前に、6プラットフォーム ZIP、SHA256SUMS、集約 manifest の正確な8ファイルが存在し、SHA256SUMS と集約 manifest が実 ZIP のハッシュ・サイズと一致することを検証しなければならない（SHALL）。
 
 #### Scenario: ローカル asset の不一致
 
@@ -17,12 +17,12 @@
 
 ### Requirement: draft release の作成
 
-システムは `project-AI39/takumi-vid-dl` に tag `runtime-v1.0.0`、title `Runtime v1.0.0`、draft 状態の release を作成しなければならない（SHALL）。
+システムは指定された repository、`RELEASE_TAG`、title、target branch で draft 状態の release を作成しなければならない（SHALL）。
 
 #### Scenario: 新規 draft release
 
 - **WHEN** 同じ tag の release と remote tag が存在しない
-- **THEN** `runtime-v1.0.0` の draft release が作成される
+- **THEN** 指定された `RELEASE_TAG` の draft release が作成される
 
 ### Requirement: 8 asset のアップロード
 
@@ -39,23 +39,51 @@
 
 #### Scenario: 既存 release が存在する場合
 
-- **WHEN** `runtime-v1.0.0` の release または remote tag がすでに存在する
+- **WHEN** 指定された `RELEASE_TAG` の release または remote tag がすでに存在する
 - **THEN** 処理は asset を変更せず、非ゼロで終了する
 
-### Requirement: アップロード後の検証
+### Requirement: アップロード後の draft 検証
 
-システムは release が draft であること、tag 名、asset 数、asset 名、asset サイズを GitHub 側で確認しなければならない（SHALL）。
+システムはアップロード後に release が draft であること、tag、title、asset 数、asset 名、asset サイズを GitHub 側で確認しなければならない（SHALL）。
 
-#### Scenario: GitHub 側の状態確認
+#### Scenario: GitHub 側の draft 状態確認
 
-- **WHEN** `gh release view` で作成後の release を取得する
-- **THEN** `isDraft` が真、`tagName` が `runtime-v1.0.0`、asset が8件で、各サイズがローカルと一致する
+- **WHEN** `gh release view` でアップロード後の release を取得する
+- **THEN** `isDraft` が真、`tagName` が指定された `RELEASE_TAG`、asset が8件で、各サイズがローカルと一致する
 
-### Requirement: 公開前の境界
+### Requirement: 人が明示承認する公開
 
-システムは release を公開、latest に指定、または CI・アプリ本体を変更してはならない（SHALL NOT）。
+システムは draft 作成・asset アップロード後に自動公開してはならない（SHALL NOT）。公開は人が内容を確認し、通常版または prerelease のいずれかを明示して承認した場合にのみ行うものとする（SHALL）。
 
-#### Scenario: draft のまま終了
+#### Scenario: prerelease として承認される
 
-- **WHEN** 作成と検証が正常終了する
+- **WHEN** 人が prerelease として公開を承認する
+- **THEN** release は `isDraft` が偽、`isPrerelease` が真の状態で公開される
+
+#### Scenario: 公開が承認されない
+
+- **WHEN** 人が公開を承認しない
 - **THEN** release は draft のまま残り、公開操作は行われない
+
+### Requirement: 公開後の検証
+
+システムは公開後に `isDraft` が偽であること、tag、title、`isPrerelease`、`publishedAt`、asset 数、asset 名、asset サイズ、asset の SHA-256 digest を確認し、release notes が公開状態と収録内容と矛盾しないことを検証しなければならない（SHALL）。
+
+#### Scenario: 公開状態と asset の照合
+
+- **WHEN** 公開後の release を GitHub 側で取得する
+- **THEN** `isDraft` が偽、`isPrerelease` が承認された種別と一致し、8 asset の名前・サイズ・SHA-256 digest がローカルと一致する
+
+#### Scenario: メタデータの不整合
+
+- **WHEN** release notes が draft や未公開を主張するなど、公開状態または収録内容と矛盾する
+- **THEN** 処理は不整合を報告し、既存 release を自動削除・再作成しない
+
+### Requirement: 手動運用の境界
+
+この capability は CI ワークフロー、アプリ本体、OpenSpec archive を変更してはならない（SHALL NOT）。
+
+#### Scenario: リリース処理の完了
+
+- **WHEN** 公開と検証が正常終了する
+- **THEN** GitHub Releases 上の状態だけが更新され、CI・アプリ本体・履歴記録には変更がない

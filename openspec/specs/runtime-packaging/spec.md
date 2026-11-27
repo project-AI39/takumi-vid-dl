@@ -2,13 +2,13 @@
 
 ## Purpose
 
-検証済みの runtime staging を、手動 GitHub Releases で配布できる ZIP と checksum・集約 manifest へ変換し、展開後の構成と実行権限を保証する。
+検証済み runtime staging を6 ZIP と checksum・集約 manifest に変換し、展開後の構成、実行権限、版情報を保証する。`RELEASE_TAG` は ZIP とメタデータで共通するリリース識別子とする。
 
 ## Requirements
 
 ### Requirement: プラットフォーム別 ZIP の生成
 
-システムは Windows x64、Windows ARM64、Linux x64、Linux ARM64、macOS x64、macOS ARM64 の6 ZIP を `runtime-v1.0.0-<platform>.zip` として生成し、各 ZIP のルートを `runtime/` にしなければならない（SHALL）。
+システムは Windows x64、Windows ARM64、Linux x64、Linux ARM64、macOS x64、macOS ARM64 の6 ZIP を `<RELEASE_TAG>-<platform>.zip` として生成し、各 ZIP のルートを `runtime/` にしなければならない（SHALL）。
 
 #### Scenario: ZIP のルート構成
 
@@ -26,7 +26,7 @@ macOS / Linux ZIP 内の `runtime/node/node`、`runtime/ffmpeg/ffmpeg`、`runtim
 
 ### Requirement: checksum と集約 manifest の生成
 
-システムは6 ZIP の SHA-256 とファイルサイズを記録した `runtime-v1.0.0-SHA256SUMS` と、各 ZIP のファイル名・SHA-256・サイズ・収録ツール版を記録した `runtime-v1.0.0-manifest.json` を生成しなければならない（SHALL）。
+システムは6 ZIP の SHA-256 とファイルサイズを記録した `<RELEASE_TAG>-SHA256SUMS` と、schema version、runtime version、生成日時、各 ZIP のファイル名・SHA-256・サイズ・収録 runtime manifest の SHA-256・収録ツール版を記録した `<RELEASE_TAG>-manifest.json` を生成しなければならない（SHALL）。runtime version とツール版は staging manifest から取得しなければならない（SHALL）。
 
 #### Scenario: リリースメタデータの照合
 
@@ -53,12 +53,12 @@ macOS / Linux ZIP 内の `runtime/node/node`、`runtime/ffmpeg/ffmpeg`、`runtim
 
 ### Requirement: Windows x64 の展開後スモークテスト
 
-システムは Windows x64 ZIP を一時ディレクトリへ展開し、Node.js、FFmpeg、ffprobe の version 出力を確認しなければならない（SHALL）。
+システムは Windows x64 ZIP を一時ディレクトリへ展開し、Node.js、FFmpeg、ffprobe の version 出力を staging manifest に記録された版と照合しなければならない（SHALL）。
 
 #### Scenario: Windows x64 ZIP の実行確認
 
 - **WHEN** 展開した `node.exe --version`、`ffmpeg.exe -version`、`ffprobe.exe -version` を実行する
-- **THEN** Node.js `v26.13.1`、FFmpeg / ffprobe `9.0.2` が出力され、すべて終了コード 0 で終了する
+- **THEN** 各出力が staging manifest の版と一致し、すべて終了コード 0 で終了する
 
 ### Requirement: 手動リリース境界
 
