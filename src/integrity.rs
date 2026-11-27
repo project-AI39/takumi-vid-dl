@@ -5,7 +5,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-pub struct Tools {
+pub struct ToolVersions {
     pub node: String,
     pub ffmpeg: String,
     pub ffprobe: String,
@@ -17,7 +17,7 @@ pub struct PlatformInfo {
     pub size_bytes: u64,
     pub sha256: String,
     pub runtime_manifest_sha256: Option<String>,
-    pub tools: Tools,
+    pub tools: ToolVersions,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -79,7 +79,7 @@ pub fn validate_manifest(
     manifest: &AggregateManifest,
     platform: &str,
     bytes: &[u8],
-) -> Result<Tools> {
+) -> Result<ToolVersions> {
     validate_manifest_info(manifest, platform, bytes.len() as u64, &sha256_hex(bytes))
 }
 
@@ -88,7 +88,7 @@ pub fn validate_manifest_info(
     platform: &str,
     size: u64,
     hash: &str,
-) -> Result<Tools> {
+) -> Result<ToolVersions> {
     let info = manifest
         .platforms
         .get(platform)
@@ -191,12 +191,12 @@ mod tests {
 
     #[test]
     fn verify_only_ffmpeg_needs_update() {
-        let local = Tools {
+        let local = ToolVersions {
             node: "v26.13.1".into(),
             ffmpeg: "9.0.1".into(),
             ffprobe: "9.0.2".into(),
         };
-        let remote = Tools {
+        let remote = ToolVersions {
             node: "v26.13.1".into(),
             ffmpeg: "9.0.2".into(),
             ffprobe: "9.0.2".into(),
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn verify_all_components_current() {
-        let tools = Tools {
+        let tools = ToolVersions {
             node: "v26.13.1".into(),
             ffmpeg: "9.0.2".into(),
             ffprobe: "9.0.2".into(),

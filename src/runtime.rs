@@ -6,12 +6,12 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 
 use crate::archive;
-use crate::http;
+use crate::integrity::{self, AggregateManifest, ToolVersions};
+use crate::net;
+use crate::net::DownloadedFile;
 use crate::platform;
 use crate::preflight::{self, Preflight};
-use crate::progress::TempArtifact;
 use crate::state::{self, Component, State};
-use crate::verify::{self, AggregateManifest, Tools};
 
 const RELEASE_API: &str =
     "https://api.github.com/repos/project-AI39/takumi-vid-dl/releases/tags/runtime-v1.0.0";
@@ -40,8 +40,8 @@ fn asset_url<'a>(release: &'a Release, name: &str) -> Result<&'a str> {
 pub async fn fetch_runtime(
     preflight: &Preflight,
     client: &reqwest::Client,
-) -> Result<(AggregateManifest, HashMap<String, String>, TempArtifact)> {
-    let release: Release = http::fetch_json(RELEASE_API, client)
+) -> Result<(AggregateManifest, HashMap<String, String>, DownloadedFile)> {
+    let release: Release = net::fetch_json(RELEASE_API, client)
         .await
         .context("failed to fetch runtime release")?;
     let zip_name = platform::runtime_asset(preflight.platform, preflight::RUNTIME_TAG);
@@ -49,16 +49,15 @@ pub async fn fetch_runtime(
     let sums_url = asset_url(&release, preflight::RUNTIME_SUMS)?;
     let manifest_url = asset_url(&release, preflight::RUNTIME_MANIFEST)?;
 
-    let sums_bytes = http::download_bytes(sums_url, client, preflight::RUNTIME_SUMS).await?;
+    let sums_bytes = net::download_bytes(sums_url, client).await?;
     let sums_text = String::from_utf8(sums_bytes).context("runtime checksums are not UTF-8")?;
-    let sums = verify::parse_sha256sums(&sums_text)?;
+    let sums = integrity::parse_sha256sums(&sums_text)?;
 
-    let manifest_bytes =
-        http::download_bytes(manifest_url, client, preflight::RUNTIME_MANIFEST).await?;
+    let manifest_bytes = net::download_bytes(manifest_url, client).await?;
     let manifest: AggregateManifest =
         serde_json::from_slice(&manifest_bytes).context("invalid runtime manifest")?;
 
-    let artifact = http::download_to_file(zip_url, client, &preflight.temp_root, &zip_name).await?;
+    let artifact = net::download_to_file(zip_url, client, &preflight.temp_root, &zip_name).await?;
     Ok((manifest, sums, artifact))
 }
 
@@ -66,9 +65,9 @@ pub async fn fetch_runtime(
 pub fn verify_runtime(
     manifest: &AggregateManifest,
     sums: &HashMap<String, String>,
-    artifact: &TempArtifact,
+    artifact: &DownloadedFile,
     platform: platform::Platform,
-) -> Result<Tools> {
+) -> Result<ToolVersions> {
     let expected = sums
         .get(&artifact.name)
         .ok_or_else(|| anyhow!("checksum missing for {}", artifact.name))?;
@@ -80,10 +79,10 @@ pub fn verify_runtime(
     let size = std::fs::metadata(&artifact.path)
         .with_context(|| format!("cannot stat {}", artifact.path.display()))?
         .len();
-    verify::validate_manifest_info(manifest, platform.id(), size, &artifact.sha256)
+    integrity::validate_manifest_info(manifest, platform.id(), size, &artifact.sha256)
 }
 
-pub fn compare_components(local: &Tools, remote: &Tools) -> Vec<Component> {
+pub fn compare_components(local: &ToolVersions, remote: &ToolVersions) -> Vec<Component> {
     let mut changed = Vec::new();
     if local.node != remote.node {
         changed.push(Component::Node);
@@ -100,7 +99,7 @@ pub fn compare_components(local: &Tools, remote: &Tools) -> Vec<Component> {
 /// 一時ファイルから変更対象だけを展開する。終わったら展開先ディレクトリを返す。
 pub async fn extract_staged(
     preflight: &Preflight,
-    artifact: &TempArtifact,
+    artifact: &DownloadedFile,
     manifest: &AggregateManifest,
     changed: &HashSet<Component>,
 ) -> Result<PathBuf> {
@@ -123,7 +122,7 @@ pub async fn extract_staged(
     {
         let inner = std::fs::read(temporary.join("runtime/manifest.json"))
             .context("runtime manifest missing from ZIP")?;
-        verify::verify_hash(&inner, expected)?;
+        integrity::verify_hash(&inner, expected)?;
     }
     Ok(temporary)
 }
@@ -133,11 +132,11 @@ pub async fn install_staged(
     preflight: &Preflight,
     temporary: &Path,
     changed: &HashSet<Component>,
-    remote: &Tools,
+    remote: &ToolVersions,
     state: &mut State,
     now: OffsetDateTime,
 ) -> Result<()> {
-    let local = Tools {
+    let local = ToolVersions {
         node: state.component(Component::Node).installed_version.clone(),
         ffmpeg: state.component(Component::Ffmpeg).installed_version.clone(),
         ffprobe: state
@@ -180,8 +179,4 @@ pub async fn remove_dir(path: &Path) {
 
 pub async fn remove_file(path: &Path) {
     let _ = tokio::fs::remove_file(path).await;
-}
-
-pub fn asset_name(preflight: &Preflight) -> String {
-    platform::runtime_asset(preflight.platform, preflight::RUNTIME_TAG)
 }

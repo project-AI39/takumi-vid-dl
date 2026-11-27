@@ -57,7 +57,6 @@ pub fn tool_paths(root: &Path, platform: Platform) -> Vec<(Tool, PathBuf)> {
     } else {
         format!("{ytdlp_asset}{suffix}")
     };
-    let _ = platform;
     vec![
         (Tool::Node, root.join("node").join(node)),
         (Tool::Ffmpeg, root.join("ffmpeg").join(ffmpeg)),

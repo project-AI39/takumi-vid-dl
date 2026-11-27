@@ -1,6 +1,6 @@
 use std::fmt;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
@@ -8,8 +8,15 @@ use reqwest::header::USER_AGENT;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-use crate::progress::TempArtifact;
-use crate::verify::format_hash;
+use crate::integrity::format_hash;
+
+/// 取得済みの一時ファイルと、ストリーミング中に計算した SHA-256。
+#[derive(Clone, Debug)]
+pub struct DownloadedFile {
+    pub path: PathBuf,
+    pub name: String,
+    pub sha256: String,
+}
 
 pub const USER_AGENT_VALUE: &str = "takumi-vid-dl";
 const MAX_ATTEMPTS: u32 = 3;
@@ -106,7 +113,7 @@ pub async fn fetch_json<T: DeserializeOwned>(url: &str, client: &reqwest::Client
 }
 
 /// 小さなテキスト資産をメモリ上に取得する。
-pub async fn download_bytes(url: &str, client: &reqwest::Client, label: &str) -> Result<Vec<u8>> {
+pub async fn download_bytes(url: &str, client: &reqwest::Client) -> Result<Vec<u8>> {
     let mut response = get_with_retry(client, url).await?;
     let total = response.content_length();
     let mut bytes = Vec::with_capacity(total.unwrap_or(0) as usize);
@@ -117,7 +124,6 @@ pub async fn download_bytes(url: &str, client: &reqwest::Client, label: &str) ->
     {
         bytes.extend_from_slice(&chunk);
     }
-    let _ = label;
     Ok(bytes)
 }
 
@@ -127,7 +133,7 @@ pub async fn download_to_file(
     client: &reqwest::Client,
     directory: &Path,
     name: &str,
-) -> Result<TempArtifact> {
+) -> Result<DownloadedFile> {
     let mut response = get_with_retry(client, url).await?;
     tokio::fs::create_dir_all(directory).await?;
     let path = directory.join(name);
@@ -145,7 +151,7 @@ pub async fn download_to_file(
     }
     tokio::io::AsyncWriteExt::flush(&mut file).await?;
 
-    Ok(TempArtifact {
+    Ok(DownloadedFile {
         path,
         name: name.to_string(),
         sha256: format_hash(hasher.finalize()),
@@ -241,7 +247,7 @@ mod tests {
         server.await.unwrap();
 
         assert_eq!(std::fs::read(&artifact.path).unwrap(), b"hello");
-        assert_eq!(artifact.sha256, crate::verify::sha256_hex(b"hello"));
+        assert_eq!(artifact.sha256, crate::integrity::sha256_hex(b"hello"));
         assert_eq!(artifact.name, "asset.bin");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -260,7 +266,7 @@ mod tests {
                 .unwrap();
         });
 
-        let bytes = download_bytes(&format!("http://{addr}/sums"), &client(), "sums")
+        let bytes = download_bytes(&format!("http://{addr}/sums"), &client())
             .await
             .unwrap();
         server.await.unwrap();

@@ -4,12 +4,12 @@ use anyhow::{anyhow, Context, Result};
 use reqwest::Client;
 use time::OffsetDateTime;
 
-use crate::http;
+use crate::integrity;
+use crate::net;
+use crate::net::DownloadedFile;
 use crate::platform::{self, Platform};
 use crate::preflight::{self, Preflight};
-use crate::progress::TempArtifact;
 use crate::state::{self, Component, State};
-use crate::verify;
 
 const RELEASES_LATEST: &str =
     "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest";
@@ -28,7 +28,7 @@ pub struct Release {
 }
 
 pub async fn fetch_latest(client: &Client) -> Result<Release> {
-    http::fetch_json(RELEASES_LATEST, client)
+    net::fetch_json(RELEASES_LATEST, client)
         .await
         .context("failed to fetch yt-dlp nightly release")
 }
@@ -49,7 +49,7 @@ pub async fn fetch_ytdlp(
     preflight: &Preflight,
     client: &Client,
     installed: &str,
-) -> Result<(String, Option<TempArtifact>)> {
+) -> Result<(String, Option<DownloadedFile>)> {
     let release = fetch_latest(client).await?;
     let asset = select_asset(&release, preflight.platform)?;
     let binary = preflight.runtime_root.join("yt-dlp").join(&asset.name);
@@ -62,19 +62,14 @@ pub async fn fetch_ytdlp(
         .iter()
         .find(|value| value.name == preflight::YTDLP_SUMS)
         .ok_or_else(|| anyhow!("yt-dlp SHA2-256SUMS asset is missing"))?;
-    let checksums = http::download_bytes(
-        &sums_asset.browser_download_url,
-        client,
-        preflight::YTDLP_SUMS,
-    )
-    .await?;
+    let checksums = net::download_bytes(&sums_asset.browser_download_url, client).await?;
     let checksums_text = String::from_utf8(checksums).context("checksums are not UTF-8")?;
-    let sums = verify::parse_sha256sums(&checksums_text)?;
+    let sums = integrity::parse_sha256sums(&checksums_text)?;
     let expected = sums
         .get(&asset.name)
         .ok_or_else(|| anyhow!("checksum missing for {}", asset.name))?;
 
-    let artifact = http::download_to_file(
+    let artifact = net::download_to_file(
         &asset.browser_download_url,
         client,
         &preflight.temp_root,
@@ -97,7 +92,7 @@ pub fn install_from_file(
     app_root: &Path,
 ) -> Result<()> {
     let bytes = std::fs::read(path).context("cannot read downloaded yt-dlp")?;
-    verify::verify_hash(&bytes, expected)?;
+    integrity::verify_hash(&bytes, expected)?;
 
     let directory = app_root.join("runtime/yt-dlp");
     std::fs::create_dir_all(&directory)?;
@@ -119,7 +114,7 @@ pub fn install_from_file(
 
 pub async fn install_ytdlp(
     preflight: &Preflight,
-    artifact: &TempArtifact,
+    artifact: &DownloadedFile,
     state: &mut State,
     tag: &str,
     now: OffsetDateTime,
@@ -139,7 +134,7 @@ pub async fn install_ytdlp(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::verify::sha256_hex;
+    use crate::integrity::sha256_hex;
     use std::path::PathBuf;
 
     fn release() -> Release {

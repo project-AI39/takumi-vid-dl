@@ -1,12 +1,12 @@
 pub mod archive;
 pub mod bootstrap;
-pub mod http;
+pub mod integrity;
+pub mod net;
 pub mod platform;
 pub mod preflight;
 pub mod progress;
 pub mod runtime;
 pub mod state;
 pub mod ui;
-pub mod verify;
 pub mod versions;
 pub mod ytdlp;
