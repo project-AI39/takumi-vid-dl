@@ -455,8 +455,21 @@ pub async fn run(mut rx: watch::Receiver<ProgressState>) -> Result<()> {
         return run_plain(&mut rx).await;
     }
 
-    let mut writer = PanelWriter::new(stdout());
-    let mut ticker = tokio::time::interval(Duration::from_millis(120));
+    run_panel(
+        &mut rx,
+        PanelWriter::new(stdout()),
+        Duration::from_millis(120),
+    )
+    .await
+}
+
+/// パネル側の描画ループ。writer を差し替えてテストできるように切り出している。
+async fn run_panel<W: Write>(
+    rx: &mut watch::Receiver<ProgressState>,
+    mut writer: PanelWriter<W>,
+    tick: Duration,
+) -> Result<()> {
+    let mut ticker = tokio::time::interval(tick);
     let mut frame = 0;
     {
         let state = rx.borrow_and_update();
@@ -713,7 +726,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ui_run_closes_when_channel_closes() {
+    async fn run_panel_exits_on_finished_state() {
+        for (state, marker) in [(completed_state(), "READY"), (failed_state(), "FAILED")] {
+            let (_tx, rx) = watch::channel(state);
+            let mut rx = rx;
+            let mut buffer = Vec::new();
+            run_panel(
+                &mut rx,
+                PanelWriter::new(&mut buffer),
+                Duration::from_millis(1),
+            )
+            .await
+            .unwrap();
+            let output = String::from_utf8(buffer).unwrap();
+            assert!(output.contains(marker), "final panel must show {marker}");
+            assert_eq!(output.matches("TAKUMI VID DL").count(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn run_plain_closes_when_channel_closes() {
         let (tx, rx) = watch::channel(ProgressState::default());
         drop(tx);
         run(rx).await.unwrap();
