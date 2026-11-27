@@ -1,6 +1,6 @@
 #[tokio::main]
 async fn main() {
-    if let Err(error) = takumi_vid_dl::bootstrap::run().await {
+    if let Err(error) = takumi_vid_dl::app::run().await {
         eprintln!("error: {error:#}");
         std::process::exit(1);
     }

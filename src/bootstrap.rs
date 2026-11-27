@@ -3,21 +3,18 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use time::OffsetDateTime;
-use tokio::sync::watch;
 
 use crate::integrity::{AggregateManifest, ToolVersions};
-use crate::net::{self, DownloadedFile};
-use crate::platform;
+use crate::net::DownloadedFile;
+use crate::phase::{self, PhaseRunner};
 use crate::progress::{
-    Completion, EventSink, Outcome, Phase, ProgressEvent, ProgressState, ResultData, ResultKey,
-    ResultRow, Stage,
+    EventSink, Outcome, Phase, ProgressEvent, ResultData, ResultKey, ResultRow, Stage,
 };
 use crate::state::{self, Component, State};
-use crate::ui;
 use crate::versions::VersionLine;
-use crate::workspace::{self, Workspace};
+use crate::workspace::Workspace;
 use crate::{runtime, versions, ytdlp};
 
 #[derive(Clone, Debug)]
@@ -54,10 +51,16 @@ pub struct BootstrapContext {
     pub ytdlp_tag: Option<String>,
     pub ytdlp_artifact: Option<DownloadedFile>,
     pub versions: Option<Vec<VersionLine>>,
+    pub plan: BootstrapPlan,
 }
 
 impl BootstrapContext {
-    pub fn new(state: crate::state::State, workspace: Workspace, client: reqwest::Client) -> Self {
+    pub fn new(
+        state: crate::state::State,
+        workspace: Workspace,
+        client: reqwest::Client,
+        plan: BootstrapPlan,
+    ) -> Self {
         Self {
             state,
             workspace,
@@ -72,6 +75,7 @@ impl BootstrapContext {
             ytdlp_tag: None,
             ytdlp_artifact: None,
             versions: None,
+            plan,
         }
     }
 
@@ -88,61 +92,45 @@ impl BootstrapContext {
     }
 }
 
-pub async fn run() -> Result<Vec<String>> {
-    let executable = std::env::current_exe().context("cannot determine executable path")?;
-    let root = executable
-        .parent()
-        .ok_or_else(|| anyhow!("executable has no parent directory"))?;
-    let detected = platform::detect()?;
-    let workspace = workspace::discover(root, detected)?;
-    let state = state::load(&workspace.state_path)?;
-
-    let (tx, rx) = watch::channel(ProgressState::default());
-    let worker_tx = tx.clone();
-    drop(tx);
-
-    let ui_task = tokio::spawn(ui::run(rx));
-    let worker = tokio::spawn(orchestrate(worker_tx, workspace, state));
-
-    let lines = worker.await.context("bootstrap task failed")?;
-    ui_task.await.context("ui task failed")??;
-    lines
-}
-
-async fn orchestrate(
-    tx: watch::Sender<ProgressState>,
+pub async fn run(
+    sink: &impl EventSink,
     workspace: Workspace,
     state: State,
+    client: reqwest::Client,
 ) -> Result<Vec<String>> {
-    orchestrate_with(&tx, workspace, state, net::client(), &RealRunner).await
+    orchestrate_with(sink, workspace, state, client, &BootstrapRunner).await
 }
 
-/// 各段階の実行手段。本番は `Stage::execute`、テストは結果だけを返す実装を渡す。
-trait StageRunner {
+struct BootstrapRunner;
+
+impl PhaseRunner for BootstrapRunner {
+    type Step = Stage;
+    type Context = BootstrapContext;
+
+    const PHASE: Phase = Phase::Bootstrap;
+
+    fn steps() -> &'static [Stage] {
+        &Stage::ALL
+    }
+
+    fn step_stage(step: Stage) -> Stage {
+        step
+    }
+
     fn run<'a>(
         &'a self,
-        stage: Stage,
-        plan: &'a BootstrapPlan,
+        step: Stage,
         ctx: &'a mut BootstrapContext,
-        now: OffsetDateTime,
-    ) -> impl Future<Output = Result<Outcome>> + 'a;
-}
-
-struct RealRunner;
-
-impl StageRunner for RealRunner {
-    fn run<'a>(
-        &'a self,
-        stage: Stage,
-        plan: &'a BootstrapPlan,
-        ctx: &'a mut BootstrapContext,
+        _sink: &'a dyn EventSink,
+        _partial: ResultData,
         now: OffsetDateTime,
     ) -> impl Future<Output = Result<Outcome>> + 'a {
-        Stage::execute(stage, plan, ctx, now)
+        let plan = ctx.plan.clone();
+        async move { Stage::execute(step, &plan, ctx, now).await }
     }
 }
 
-async fn orchestrate_with<S: EventSink, R: StageRunner>(
+async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContext>>(
     sink: &S,
     workspace: Workspace,
     state: State,
@@ -152,20 +140,17 @@ async fn orchestrate_with<S: EventSink, R: StageRunner>(
     let started = Instant::now();
     let now = OffsetDateTime::now_utc();
     let plan = BootstrapPlan::compute(&state, now);
-    let mut ctx = BootstrapContext::new(state, workspace, client);
+    let mut ctx = BootstrapContext::new(state, workspace, client, plan);
 
     sink.emit(ProgressEvent::PhaseStarted {
         phase: Phase::Bootstrap,
     });
     let outcome = async {
-        for stage in Stage::ALL {
-            let partial = ResultData {
-                rows: result_rows(&ctx),
-                elapsed: started.elapsed(),
-            };
-            let operation = runner.run(stage, &plan, &mut ctx, now);
-            run_stage(sink, stage, operation, partial).await?;
-        }
+        phase::run_phase(&mut ctx, runner, sink, now, |ctx| ResultData {
+            rows: result_rows(ctx),
+            elapsed: started.elapsed(),
+        })
+        .await?;
         Ok(result_rows(&ctx))
     }
     .await;
@@ -186,69 +171,10 @@ async fn orchestrate_with<S: EventSink, R: StageRunner>(
                 elapsed: started.elapsed(),
             });
         }
-        Err(_) => {} // run_stage が失敗状態と部分 Result を公開済み
+        Err(_) => {} // run_phase が失敗状態と部分 Result を公開済み
     }
     outcome.map(|rows| rows.iter().map(ResultRow::cli_line).collect())
 }
-
-async fn run_stage<S: EventSink, F>(
-    sink: &S,
-    stage: Stage,
-    operation: F,
-    partial: ResultData,
-) -> Result<Outcome>
-where
-    F: Future<Output = Result<Outcome>>,
-{
-    sink.emit(ProgressEvent::StepStarted {
-        phase: Phase::Bootstrap,
-        stage,
-    });
-    let outcome = operation.await;
-    match &outcome {
-        Ok(Outcome::Done) => sink.emit(ProgressEvent::StepCompleted {
-            phase: Phase::Bootstrap,
-            stage,
-            completion: Completion::Success,
-        }),
-        Ok(Outcome::Skipped) => sink.emit(ProgressEvent::StepCompleted {
-            phase: Phase::Bootstrap,
-            stage,
-            completion: Completion::Skipped,
-        }),
-        Err(error) => {
-            let message = error.to_string();
-            sink.emit(ProgressEvent::StepCompleted {
-                phase: Phase::Bootstrap,
-                stage,
-                completion: Completion::Failed(message.clone()),
-            });
-            for row in partial.rows {
-                sink.emit(ProgressEvent::ResultRow { row });
-            }
-            sink.emit(ProgressEvent::Failed {
-                phase: Phase::Bootstrap,
-                message,
-            });
-            let index = Stage::ALL
-                .iter()
-                .position(|candidate| *candidate == stage)
-                .expect("stage must be registered");
-            for rest in Stage::ALL.iter().skip(index + 1) {
-                sink.emit(ProgressEvent::StepCompleted {
-                    phase: Phase::Bootstrap,
-                    stage: *rest,
-                    completion: Completion::Aborted,
-                });
-            }
-            sink.emit(ProgressEvent::Finished {
-                elapsed: partial.elapsed,
-            });
-        }
-    }
-    outcome
-}
-
 impl Stage {
     pub async fn execute(
         stage: Stage,

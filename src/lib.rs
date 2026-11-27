@@ -1,7 +1,10 @@
+pub mod app;
 pub mod archive;
 pub mod bootstrap;
+pub mod cli;
 pub mod integrity;
 pub mod net;
+pub mod phase;
 pub mod platform;
 pub mod progress;
 pub mod runtime;

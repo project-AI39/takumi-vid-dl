@@ -146,10 +146,15 @@ fn context_slots_carry_stage_outputs() {
         crate::platform::detect().unwrap(),
     )
     .unwrap();
+    let plan = crate::bootstrap::BootstrapPlan::compute(
+        &crate::state::State::default(),
+        time::OffsetDateTime::now_utc(),
+    );
     let mut ctx = BootstrapContext::new(
         crate::state::State::default(),
         workspace,
         reqwest::Client::new(),
+        plan,
     );
     assert!(ctx.runtime_archive.is_none());
     assert!(ctx.runtime_manifest.is_none());

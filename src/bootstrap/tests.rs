@@ -1,9 +1,16 @@
 use super::*;
+use crate::net;
 use crate::net::DownloadedFile;
-use crate::progress::{EventShape, EventSink, ProgressEvent, ResultKey, StageStatus};
+use crate::phase::PhaseRunner;
+use crate::platform;
+use crate::progress::{
+    Completion, EventShape, EventSink, ProgressEvent, ProgressState, ResultKey, StageStatus,
+};
 use crate::state::State;
 use crate::versions::{Tool, VersionLine};
+use crate::workspace;
 use std::cell::{Cell, RefCell};
+use tokio::sync::watch;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum ScriptOutcome {
@@ -63,24 +70,38 @@ where
     }
 }
 
-impl<S, F> StageRunner for ScriptedRunner<S, F>
+impl<S, F> PhaseRunner for ScriptedRunner<S, F>
 where
     S: SetupContext,
     F: Fn(Stage) -> Result<Outcome>,
 {
+    type Step = Stage;
+    type Context = BootstrapContext;
+
+    const PHASE: Phase = Phase::Bootstrap;
+
+    fn steps() -> &'static [Stage] {
+        &Stage::ALL
+    }
+
+    fn step_stage(step: Stage) -> Stage {
+        step
+    }
+
     fn run<'a>(
         &'a self,
-        stage: Stage,
-        _plan: &'a BootstrapPlan,
+        step: Stage,
         ctx: &'a mut BootstrapContext,
+        _sink: &'a dyn EventSink,
+        _partial: ResultData,
         _now: OffsetDateTime,
     ) -> impl Future<Output = Result<Outcome>> + 'a {
         async move {
             if !self.setup_done.replace(true) {
                 self.setup.apply(ctx);
             }
-            self.calls.borrow_mut().push(stage);
-            (self.script)(stage)
+            self.calls.borrow_mut().push(step);
+            (self.script)(step)
         }
     }
 }
@@ -624,54 +645,31 @@ async fn all_6561_outcome_scripts() {
     assert!(!root_path.exists(), "test root must be removed");
 }
 #[tokio::test]
-async fn run_stage_emits_exactly_one_terminal_state() {
-    let partial = ResultData::default();
-    let (tx, mut rx) = watch::channel(ProgressState::default());
-    run_stage(
-        &tx,
-        Stage::OsDetection,
-        async { Ok(Outcome::Done) },
-        partial.clone(),
-    )
-    .await
-    .unwrap();
-    let state = rx.borrow_and_update();
+async fn stages_emit_exactly_one_terminal_state() {
+    let root = TestRoot::new("terminal");
+    let client = net::client();
+    let mut script = [ScriptOutcome::Done; 8];
+    script[1] = ScriptOutcome::Skipped;
+    let (state, _, _) = run_script(&client, script, root.workspace(), &State::default()).await;
     assert_eq!(state.stages[0].1, StageStatus::Success);
-    drop(state);
-
-    let (tx2, mut rx2) = watch::channel(ProgressState::default());
-    run_stage(
-        &tx2,
-        Stage::RuntimeDownload,
-        async { Ok(Outcome::Skipped) },
-        partial,
-    )
-    .await
-    .unwrap();
-    let state = rx2.borrow_and_update();
     assert_eq!(state.stages[1].1, StageStatus::Skipped);
 }
 
 #[tokio::test]
-async fn run_stage_finishes_state_on_error() {
-    let (tx, mut rx) = watch::channel(ProgressState::default());
-    let result: Result<Outcome> = Err(anyhow!("boom"));
-    let partial = ResultData {
-        rows: vec![ResultRow {
-            key: ResultKey::Platform,
-            value: "windows-x64".into(),
-        }],
-        elapsed: std::time::Duration::from_millis(5),
-    };
-    assert!(
-        run_stage(&tx, Stage::VersionCheck, async { result }, partial.clone())
-            .await
-            .is_err()
-    );
-    let state = rx.borrow_and_update();
+async fn failure_finishes_state_with_partial_result() {
+    let root = TestRoot::new("finish-error");
+    let client = net::client();
+    let mut script = [ScriptOutcome::Done; 8];
+    script[7] = ScriptOutcome::Failed;
+    let (state, _, result) = run_script(&client, script, root.workspace(), &State::default()).await;
+    assert!(result.is_err());
     assert!(state.finished);
-    assert!(state.error.as_deref().unwrap().contains("boom"));
-    assert_eq!(state.result.as_ref().unwrap().rows, partial.rows);
+    assert!(state
+        .error
+        .as_deref()
+        .unwrap()
+        .contains("scripted failure at Version check"));
+    assert!(state.result.as_ref().unwrap().rows.len() >= 2);
     assert!(matches!(
         state.stages.last().unwrap().1,
         StageStatus::Failed(_)
@@ -680,17 +678,11 @@ async fn run_stage_finishes_state_on_error() {
 
 #[tokio::test]
 async fn failure_aborts_remaining_stages() {
-    let (tx, mut rx) = watch::channel(ProgressState::default());
-    let result: Result<Outcome> = Err(anyhow!("stop"));
-    run_stage(
-        &tx,
-        Stage::RuntimeDownload,
-        async { result },
-        ResultData::default(),
-    )
-    .await
-    .unwrap_err();
-    let state = rx.borrow_and_update();
+    let root = TestRoot::new("abort");
+    let client = net::client();
+    let mut script = [ScriptOutcome::Done; 8];
+    script[1] = ScriptOutcome::Failed;
+    let (state, _, _) = run_script(&client, script, root.workspace(), &State::default()).await;
     assert!(matches!(state.stages[1].1, StageStatus::Failed(_)));
     for (index, (_, status)) in state.stages.iter().enumerate().skip(2) {
         assert_eq!(
@@ -699,7 +691,7 @@ async fn failure_aborts_remaining_stages() {
             "stage {index} should be aborted"
         );
     }
-    assert_eq!(state.resolved(), 0);
+    assert_eq!(state.resolved(), 1);
 }
 
 #[tokio::test]
@@ -708,7 +700,8 @@ async fn cleanup_removes_temporary_artifacts() {
     let workspace = root.workspace();
     let artifacts = InjectedArtifacts::new(workspace);
 
-    let mut ctx = BootstrapContext::new(State::default(), workspace.clone(), net::client());
+    let plan = BootstrapPlan::compute(&State::default(), OffsetDateTime::now_utc());
+    let mut ctx = BootstrapContext::new(State::default(), workspace.clone(), net::client(), plan);
     artifacts.setup()(&mut ctx);
     cleanup(&ctx).await;
     artifacts.assert_removed();
