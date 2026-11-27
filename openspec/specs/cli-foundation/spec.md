@@ -15,20 +15,25 @@
 - **WHEN** `cargo build` を実行する
 - **THEN** `takumi-vid-dl` バイナリが生成され、実行可能である
 
-### Requirement: 引数なし起動時の標準出力
-
-引数なしで起動した CLI は、標準出力に `Hello, world!` を改行付きで出力しなければならない（SHALL）。
-
-#### Scenario: 引数なし起動
-
-- **WHEN** 引数なしで CLI を起動する
-- **THEN** 標準出力が `Hello, world!\n` と一致する
-
 ### Requirement: 引数なし起動時の終了状態
 
-引数なしで起動した CLI は、標準エラー出力を出力せず、終了コード 0 で終了しなければならない（SHALL）。
+引数なしで起動した CLI は、bootstrap が成功した場合に終了コード 0 で終了し、失敗した場合は非ゼロで終了しなければならない（SHALL）。エラー内容は標準エラー出力または進捗画面に表示する。
 
 #### Scenario: 正常終了
 
+- **WHEN** bootstrap とバージョン確認が成功する
+- **THEN** 終了コードが 0 である
+
+#### Scenario: 失敗終了
+
+- **WHEN** bootstrap のいずれかの段階が失敗する
+- **THEN** 終了コードが非ゼロで、失敗内容が表示される
+
+### Requirement: 引数なし起動時の bootstrap 実行
+
+引数なしで起動した CLI は、固定文字列を出力する代わりに、runtime と yt-dlp の bootstrap およびバージョン確認を実行しなければならない（SHALL）。
+
+#### Scenario: 既定起動
+
 - **WHEN** 引数なしで CLI を起動する
-- **THEN** 標準エラー出力が空で、終了コードが 0 である
+- **THEN** Hello world は出力されず、bootstrap とバージョン確認が実行される
