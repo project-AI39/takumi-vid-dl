@@ -1,5 +1,5 @@
 use super::*;
-use crate::progress::ResultData;
+use crate::progress::{ResultData, ResultKey};
 use std::time::Duration;
 
 fn strip_ansi(text: &str) -> String {
@@ -30,14 +30,31 @@ fn completed_state() -> ProgressState {
         };
     }
     state.finish_success(ResultData {
-        lines: vec![
-            "platform: windows-x64".into(),
-            "runtime directory: D:\\mycode\\takumi-vid-dl\\target\\debug\\.takumi-vid-dl\\runtime"
-                .into(),
-            "Node.js: v26.13.1".into(),
-            "FFmpeg: ffmpeg version n9.0.2-982-g836df4e858-20261126 Copyright".into(),
-            "ffprobe: ffprobe version n9.0.2-982-g836df4e858-20261126 Copyright".into(),
-            "yt-dlp: 2026.11.24.232653".into(),
+        rows: vec![
+            ResultRow {
+                key: ResultKey::Platform,
+                value: "windows-x64".into(),
+            },
+            ResultRow {
+                key: ResultKey::RuntimeDirectory,
+                value: "D:\\mycode\\takumi-vid-dl\\target\\debug\\.takumi-vid-dl\\runtime".into(),
+            },
+            ResultRow {
+                key: ResultKey::Node,
+                value: "v26.13.1".into(),
+            },
+            ResultRow {
+                key: ResultKey::Ffmpeg,
+                value: "ffmpeg version n9.0.2-982-g836df4e858-20261126 Copyright".into(),
+            },
+            ResultRow {
+                key: ResultKey::Ffprobe,
+                value: "ffprobe version n9.0.2-982-g836df4e858-20261126 Copyright".into(),
+            },
+            ResultRow {
+                key: ResultKey::Ytdlp,
+                value: "2026.11.24.232653".into(),
+            },
         ],
         elapsed: Duration::from_millis(1200),
     });
@@ -55,7 +72,10 @@ fn failed_state() -> ProgressState {
     state.finish_error(
         "network down".into(),
         ResultData {
-            lines: vec!["platform: windows-x64".into()],
+            rows: vec![ResultRow {
+                key: ResultKey::Platform,
+                value: "windows-x64".into(),
+            }],
             elapsed: Duration::from_millis(900),
         },
     );

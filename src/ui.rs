@@ -9,7 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 use tokio::sync::watch;
 
-use crate::progress::{ProgressState, Stage, StageStatus};
+use crate::progress::{ProgressState, ResultRow, Stage, StageStatus};
 
 const PANEL_WIDTH: u16 = 96;
 const PANEL_BG: Color = Color::Rgb(16, 18, 28);
@@ -210,15 +210,6 @@ fn fit_value(text: &str) -> String {
     }
 }
 
-fn pretty_label(label: &str) -> &str {
-    match label {
-        "platform" => "Platform",
-        "runtime directory" => "Runtime",
-        "error" => "Error",
-        other => other,
-    }
-}
-
 fn panel_height(results: usize, finished: bool) -> u16 {
     let mut inner = 1 + 1 + Stage::ALL.len();
     if finished {
@@ -296,16 +287,9 @@ fn stage_line(stage: Stage, status: &StageStatus, frame: usize) -> Line<'static>
     ])
 }
 
-fn result_line(label: &str, value: &str) -> Line<'static> {
-    let name = pretty_label(label);
-    let display = if name == "FFmpeg" || name == "ffprobe" {
-        value
-            .find(" Copyright")
-            .map_or(value, |index| &value[..index])
-    } else {
-        value
-    };
-    let shown = fit_value(display);
+fn result_line(row: &ResultRow) -> Line<'static> {
+    let name = row.key.panel_label();
+    let shown = fit_value(row.display_value());
     let label_text = format!("{name:<LABEL_WIDTH$}");
     let gap = CONTENT_WIDTH - label_text.chars().count() - 2 - shown.chars().count();
     Line::from(vec![
@@ -373,25 +357,15 @@ fn summary_line(state: &ProgressState) -> Line<'static> {
 
 /// 状態から描画行を組み立てる純粋関数。端末・tokio に依存しない。
 pub fn render_panel(state: &ProgressState, frame: usize) -> Vec<String> {
-    let result_lines: Vec<(&str, &str)> = state
+    let result_rows: &[ResultRow] = state
         .result
         .as_ref()
-        .map(|result| {
-            result
-                .lines
-                .iter()
-                .map(|line| match line.split_once(": ") {
-                    Some((label, value)) => (label, value),
-                    None => ("", line.as_str()),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+        .map_or(&[], |result| result.rows.as_slice());
     let area = Rect::new(
         0,
         0,
         PANEL_WIDTH,
-        panel_height(result_lines.len(), state.finished),
+        panel_height(result_rows.len(), state.finished),
     );
     let mut buffer = Buffer::empty(area);
     Block::default()
@@ -425,14 +399,8 @@ pub fn render_panel(state: &ProgressState, frame: usize) -> Vec<String> {
     if state.finished {
         draw_divider(&mut buffer, area, y, " Result ");
         y += 1;
-        for (label, value) in result_lines {
-            render_row(
-                &mut buffer,
-                content.x,
-                y,
-                content.width,
-                result_line(label, value),
-            );
+        for row in result_rows {
+            render_row(&mut buffer, content.x, y, content.width, result_line(row));
             y += 1;
         }
         draw_divider(&mut buffer, area, y, " Summary ");
@@ -523,8 +491,8 @@ async fn run_plain(rx: &mut watch::Receiver<ProgressState>) -> Result<()> {
             if let Some(error) = snapshot.1 {
                 println!("error: {error}");
             } else if let Some(result) = snapshot.2 {
-                for line in result.lines {
-                    println!("{line}");
+                for row in result.rows {
+                    println!("{}", row.cli_line());
                 }
             }
             break;

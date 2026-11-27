@@ -10,7 +10,9 @@ use tokio::sync::watch;
 use crate::integrity::{AggregateManifest, ToolVersions};
 use crate::net::{self, DownloadedFile};
 use crate::platform;
-use crate::progress::{Outcome, ProgressState, ResultData, Stage, StageStatus};
+use crate::progress::{
+    Outcome, ProgressState, ResultData, ResultKey, ResultRow, Stage, StageStatus,
+};
 use crate::state::{self, Component, State};
 use crate::ui;
 use crate::versions::VersionLine;
@@ -154,13 +156,13 @@ async fn orchestrate_with<R: StageRunner>(
     let outcome = async {
         for stage in Stage::ALL {
             let partial = ResultData {
-                lines: result_lines(&ctx),
+                rows: result_rows(&ctx),
                 elapsed: started.elapsed(),
             };
             let operation = runner.run(stage, &plan, &mut ctx, now);
             run_stage(&tx, stage, operation, partial).await?;
         }
-        Ok(result_lines(&ctx))
+        Ok(result_rows(&ctx))
     }
     .await;
 
@@ -168,16 +170,16 @@ async fn orchestrate_with<R: StageRunner>(
     cleanup(&ctx).await;
 
     match &outcome {
-        Ok(lines) => {
+        Ok(rows) => {
             let result = ResultData {
-                lines: lines.clone(),
+                rows: rows.clone(),
                 elapsed: started.elapsed(),
             };
             tx.send_modify(|state| state.finish_success(result));
         }
         Err(_) => {} // run_stage が失敗状態と部分 Result を公開済み
     }
-    outcome
+    outcome.map(|rows| rows.iter().map(ResultRow::cli_line).collect())
 }
 
 async fn run_stage<F>(
@@ -319,20 +321,32 @@ impl Stage {
     }
 }
 
-fn result_lines(ctx: &BootstrapContext) -> Vec<String> {
-    let mut lines = vec![
-        format!("platform: {}", ctx.workspace.platform.id()),
-        format!(
-            "runtime directory: {}",
-            ctx.workspace.runtime_root.display()
-        ),
+fn result_rows(ctx: &BootstrapContext) -> Vec<ResultRow> {
+    let mut rows = vec![
+        ResultRow {
+            key: ResultKey::Platform,
+            value: ctx.workspace.platform.id().to_string(),
+        },
+        ResultRow {
+            key: ResultKey::RuntimeDirectory,
+            value: ctx.workspace.runtime_root.display().to_string(),
+        },
     ];
     if let Some(versions) = &ctx.versions {
         for version in versions {
-            lines.push(format!("{}: {}", version.tool.name(), version.text));
+            let key = match version.tool {
+                versions::Tool::Node => ResultKey::Node,
+                versions::Tool::Ffmpeg => ResultKey::Ffmpeg,
+                versions::Tool::Ffprobe => ResultKey::Ffprobe,
+                versions::Tool::Ytdlp => ResultKey::Ytdlp,
+            };
+            rows.push(ResultRow {
+                key,
+                value: version.text.clone(),
+            });
         }
     }
-    lines
+    rows
 }
 
 async fn cleanup(ctx: &BootstrapContext) {

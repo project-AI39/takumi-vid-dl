@@ -363,13 +363,16 @@ where
     .await;
     let final_state = rx.borrow().clone();
     if let Ok(lines) = &result {
-        let published = &final_state
+        let published: Vec<String> = final_state
             .result
             .as_ref()
             .expect("successful run must publish a result")
-            .lines;
+            .rows
+            .iter()
+            .map(ResultRow::cli_line)
+            .collect();
         assert_eq!(
-            published, lines,
+            &published, lines,
             "returned lines must match published result"
         );
     }
@@ -433,15 +436,9 @@ fn assert_state(actual: &ProgressState, calls: &[Stage], expected: &Expected, co
         .result
         .as_ref()
         .unwrap_or_else(|| panic!("{context}: result must exist"));
-    assert!(result.lines.len() >= 2, "{context}: result lines");
-    assert!(
-        result.lines[0].starts_with("platform: "),
-        "{context}: platform line"
-    );
-    assert!(
-        result.lines[1].starts_with("runtime directory: "),
-        "{context}: runtime directory line"
-    );
+    assert!(result.rows.len() >= 2, "{context}: result rows");
+    assert!(result.rows[0].cli_line().starts_with("platform: "));
+    assert!(result.rows[1].cli_line().starts_with("runtime directory: "));
 }
 
 #[test]
@@ -546,10 +543,10 @@ async fn version_line_is_kept_on_failure() {
         run_script_with_setup(&client, script, workspace, &State::default(), setup).await;
 
     assert!(result.is_err());
-    let lines = &actual.result.as_ref().unwrap().lines;
+    let rows = &actual.result.as_ref().unwrap().rows;
     assert!(
-        lines.iter().any(|line| line == "Node.js: v99.9.9"),
-        "published result must keep the version line: {lines:?}"
+        rows.iter().any(|row| row.cli_line() == "Node.js: v99.9.9"),
+        "published result must keep the version row: {rows:?}"
     );
 }
 
@@ -950,7 +947,10 @@ async fn run_stage_finishes_state_on_error() {
     let (tx, mut rx) = watch::channel(ProgressState::default());
     let result: Result<Outcome> = Err(anyhow!("boom"));
     let partial = ResultData {
-        lines: vec!["platform: windows-x64".into()],
+        rows: vec![ResultRow {
+            key: ResultKey::Platform,
+            value: "windows-x64".into(),
+        }],
         elapsed: std::time::Duration::from_millis(5),
     };
     assert!(
@@ -961,7 +961,7 @@ async fn run_stage_finishes_state_on_error() {
     let state = rx.borrow_and_update();
     assert!(state.finished);
     assert!(state.error.as_deref().unwrap().contains("boom"));
-    assert_eq!(state.result.as_ref().unwrap().lines, partial.lines);
+    assert_eq!(state.result.as_ref().unwrap().rows, partial.rows);
     assert!(matches!(
         state.stages.last().unwrap().1,
         StageStatus::Failed(_)

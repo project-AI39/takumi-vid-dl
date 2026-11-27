@@ -3,6 +3,37 @@ use crate::bootstrap::BootstrapContext;
 use crate::state::Component;
 
 #[test]
+fn result_keys_keep_cli_and_panel_labels() {
+    assert_eq!(ResultKey::Platform.cli_label(), "platform");
+    assert_eq!(ResultKey::Platform.panel_label(), "Platform");
+    assert_eq!(ResultKey::RuntimeDirectory.cli_label(), "runtime directory");
+    assert_eq!(ResultKey::RuntimeDirectory.panel_label(), "Runtime");
+    assert_eq!(ResultKey::Node.cli_label(), "Node.js");
+    assert_eq!(ResultKey::Ffmpeg.panel_label(), "FFmpeg");
+    assert_eq!(ResultKey::Ffprobe.cli_label(), "ffprobe");
+    assert_eq!(ResultKey::Ytdlp.cli_label(), "yt-dlp");
+}
+
+#[test]
+fn result_row_drops_copyright_only_for_ffmpeg_family() {
+    let row = ResultRow {
+        key: ResultKey::Ffmpeg,
+        value: "ffmpeg version 9.0.2 Copyright (c) 2000-2026".into(),
+    };
+    assert_eq!(row.display_value(), "ffmpeg version 9.0.2");
+    assert_eq!(
+        row.cli_line(),
+        "FFmpeg: ffmpeg version 9.0.2 Copyright (c) 2000-2026"
+    );
+    let node = ResultRow {
+        key: ResultKey::Node,
+        value: "v26.13.1".into(),
+    };
+    assert_eq!(node.display_value(), "v26.13.1");
+    assert_eq!(node.cli_line(), "Node.js: v26.13.1");
+}
+
+#[test]
 fn stage_all_has_eight_stages_including_install() {
     assert_eq!(Stage::ALL.len(), 8);
     assert!(Stage::ALL.contains(&Stage::YtdlpInstall));
@@ -34,7 +65,10 @@ fn set_changes_one_stage_once() {
 fn finish_keeps_result_and_error_separate() {
     let mut state = ProgressState::default();
     let result = ResultData {
-        lines: vec!["platform: windows-x64".into()],
+        rows: vec![ResultRow {
+            key: ResultKey::Platform,
+            value: "windows-x64".into(),
+        }],
         elapsed: Duration::from_millis(1200),
     };
     state.finish_success(result);
@@ -46,13 +80,16 @@ fn finish_keeps_result_and_error_separate() {
     failed.finish_error(
         "boom".into(),
         ResultData {
-            lines: vec!["platform: windows-x64".into()],
+            rows: vec![ResultRow {
+                key: ResultKey::Platform,
+                value: "windows-x64".into(),
+            }],
             elapsed: Duration::from_millis(10),
         },
     );
     assert!(failed.finished);
     assert!(failed.error.is_some());
-    assert_eq!(failed.result.as_ref().unwrap().lines.len(), 1);
+    assert_eq!(failed.result.as_ref().unwrap().rows.len(), 1);
 }
 
 #[test]
