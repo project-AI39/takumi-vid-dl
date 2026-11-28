@@ -1,5 +1,7 @@
 use super::*;
 use crate::core::progress::{ResultData, ResultKey};
+use crate::core::result::ResultRow;
+use crate::ui::render::{panel_height, SPINNER, VERSION};
 use std::time::Duration;
 
 fn strip_ansi(text: &str) -> String {
