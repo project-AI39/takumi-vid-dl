@@ -12,7 +12,7 @@
 
 ## 2. ローカルの不要物を削除し監査する
 
-- [ ] 2.1 `src/bootstrap/` / `src/progress/` / `src/core/progress/` の空ディレクトリ3つを削除する。verify: `src/` 配下に空ディレクトリが0件であること
-- [ ] 2.2 `archive/src-tauri/yt-dlp/yt-dlp.exe`（ignored、18MB）を削除する。verify: `git status` に影響が出ず、約18MBの領域が解放されること
-- [ ] 2.3 構成監査を行う。verify: `openspec list --specs` が5件、`openspec validate --all --strict` が5件 pass、`cargo test` が unit 94件 pass、削除対象の参照0件であること
-- [ ] 2.4 最終ゲートを通し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 94件 / 非TTY の ANSI・bareCR なし / 引数なし起動の比較行一致 / 実 TTY の表示がユーザー確認で従来どおり
+- [x] 2.1 `src/bootstrap/` / `src/progress/` / `src/core/progress/` の空ディレクトリ3つを削除する。verify: `src/` 配下に空ディレクトリが0件であること
+- [x] 2.2 `archive/src-tauri/yt-dlp/yt-dlp.exe`（ignored、18MB）を削除する。verify: `git status` に影響が出ず、約18MBの領域が解放されること
+- [x] 2.3 構成監査を行う。verify: `openspec list --specs` が5件、`openspec validate --all --strict` が5件 pass、`cargo test` が unit 94件 pass、削除対象の参照0件であること — PASS（spec 5件 / validate 6件＝5 spec+1 change / unit 94 / 参照0 / 空ディレクトリ0 / 18MB 削除）
+- [x] 2.4 最終ゲートを通し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 94件 / 非TTY の ANSI・bareCR なし / 引数なし起動の比較行一致 / 実 TTY の表示がユーザー確認で従来どおり — PASS（fmt 0 / warning 0 / unit 94 / ANSI・bareCR なし / 比較行一致 / TTY ユーザー確認）
