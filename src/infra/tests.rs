@@ -356,3 +356,32 @@ mod workspace_tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
+
+mod process_tests {
+
+    use super::*;
+    use crate::infra::process::{split_lines, yt_dlp_path_env_from};
+    use std::ffi::OsStr;
+
+    #[test]
+    fn path_env_puts_ffmpeg_first_and_keeps_existing() {
+        let runtime = RuntimePaths::new(Path::new("/app/.takumi-vid-dl/runtime"));
+        let env = yt_dlp_path_env_from(&runtime, Some(OsStr::new("one"))).unwrap();
+        let dirs: Vec<PathBuf> = std::env::split_paths(&env).collect();
+        assert_eq!(dirs.first(), Some(&runtime.ffmpeg_dir));
+        assert!(dirs.iter().skip(1).any(|dir| dir == Path::new("one")));
+    }
+
+    #[test]
+    fn split_lines_handles_cr_lf_and_partial_tail() {
+        let mut pending = String::new();
+        assert_eq!(split_lines("a\rb\n", &mut pending), ["a", "b"]);
+        assert!(pending.is_empty());
+
+        let mut pending = String::new();
+        assert!(split_lines("par", &mut pending).is_empty());
+        assert_eq!(pending, "par");
+        assert_eq!(split_lines("\ntial\r\nend", &mut pending), ["par", "tial"]);
+        assert_eq!(pending, "end");
+    }
+}

@@ -10,9 +10,9 @@
 
 ## 2. プロセスと出力
 
-- [ ] 2.1 `infra/process.rs` に配置済み yt-dlp の起動と、ffmpeg / ffprobe ディレクトリを先頭にした PATH 構築を追加する。verify: PATH 構築がOSの区切り文字を使う純粋 test が pass し、`Command::args` に配列を直接渡すコードであることを確認すること
-- [ ] 2.2 stdout / stderr のチャンクを `\n` と `\r` で行分割し、bare CR を残さず改行終端で出力する純粋関数を追加する。verify: `\r` のみ・`\r\n`・途中で切れた行を含む unit test が pass すること
-- [ ] 2.3 S2 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` / `cargo build` / `cargo test` が pass すること
+- [x] 2.1 `infra/process.rs` に配置済み yt-dlp の起動と、ffmpeg / ffprobe ディレクトリを先頭にした PATH 構築を追加する。verify: PATH 構築がOSの区切り文字を使う純粋 test が pass し、`Command::args` に配列を直接渡すコードであることを確認すること
+- [x] 2.2 stdout / stderr のチャンクを `\n` と `\r` で行分割し、bare CR を残さず改行終端で出力する純粋関数を追加する。verify: `\r` のみ・`\r\n`・途中で切れた行を含む unit test が pass すること
+- [x] 2.3 S2 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` / `cargo build` / `cargo test` が pass すること — PASS（91+2 / fmt 0 / warning 0）
 
 ## 3. download phase とアプリ境界
 
