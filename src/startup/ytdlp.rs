@@ -45,7 +45,7 @@ pub async fn fetch_ytdlp(
     let artifact = http::download_to_file(
         &asset.browser_download_url,
         client,
-        &workspace.temp_root,
+        &workspace.run_temp_root,
         &asset.name,
     )
     .await?;
@@ -69,7 +69,7 @@ pub fn install_from_file(
 
     let directory = &workspace.paths.ytdlp_dir;
     std::fs::create_dir_all(directory)?;
-    let temporary = workspace.temp_root.join(format!("{asset_name}.tmp"));
+    let temporary = workspace.run_temp_root.join(format!("{asset_name}.tmp"));
     std::fs::write(&temporary, bytes)?;
     let destination = directory.join(asset_name);
     if destination.exists() {

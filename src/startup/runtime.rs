@@ -37,7 +37,8 @@ pub async fn fetch_runtime(
     let manifest: AggregateManifest =
         serde_json::from_slice(&manifest_bytes).context("invalid runtime manifest")?;
 
-    let artifact = http::download_to_file(zip_url, client, &workspace.temp_root, &zip_name).await?;
+    let artifact =
+        http::download_to_file(zip_url, client, &workspace.run_temp_root, &zip_name).await?;
     Ok((manifest, sums, artifact))
 }
 
@@ -70,7 +71,7 @@ pub async fn extract_staged(
     changed: &HashSet<Component>,
 ) -> Result<PathBuf> {
     let temporary = workspace
-        .temp_root
+        .run_temp_root
         .join(format!("runtime-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temporary);
 
@@ -113,10 +114,13 @@ pub async fn install_staged(
 
     let source = temporary.to_path_buf();
     let destination = workspace.app_root.clone();
+    let run_temp_root = workspace.run_temp_root.clone();
     let selected = changed.clone();
-    tokio::task::spawn_blocking(move || install::install_atomic(&source, &destination, &selected))
-        .await
-        .context("runtime install task failed")??;
+    tokio::task::spawn_blocking(move || {
+        install::install_atomic(&source, &destination, &run_temp_root, &selected)
+    })
+    .await
+    .context("runtime install task failed")??;
 
     for component in Component::runtime_components() {
         let version = match component {

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Write;
-use std::path::{Component as PathComponent, Path};
+use std::path::{Component as PathComponent, Path, PathBuf};
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use zip::ZipArchive;
@@ -115,13 +115,32 @@ pub fn extract_runtime(
     Ok(())
 }
 
-fn copy_file_atomically(source: &Path, destination: &Path) -> Result<()> {
+fn temporary_path(run_temp_root: &Path, destination: &Path) -> PathBuf {
+    let file = destination
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let parent = destination
+        .parent()
+        .and_then(Path::file_name)
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let name = if parent.is_empty() {
+        file.into_owned()
+    } else {
+        format!("{parent}_{file}")
+    };
+    run_temp_root.join(format!("{name}.tmp"))
+}
+
+fn copy_file_atomically(source: &Path, destination: &Path, run_temp_root: &Path) -> Result<()> {
     fs::create_dir_all(
         destination
             .parent()
             .ok_or_else(|| anyhow!("destination has no parent"))?,
     )?;
-    let temporary = destination.with_extension("tmp");
+    fs::create_dir_all(run_temp_root)?;
+    let temporary = temporary_path(run_temp_root, destination);
     let _ = fs::remove_file(&temporary);
     fs::copy(source, &temporary).with_context(|| format!("copy failed: {}", source.display()))?;
     if destination.exists() {
@@ -142,14 +161,18 @@ fn copy_file_atomically(source: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-fn copy_directory_files(source: &Path, destination: &Path) -> Result<()> {
+fn copy_directory_files(source: &Path, destination: &Path, run_temp_root: &Path) -> Result<()> {
     if !source.is_dir() {
         return Ok(());
     }
     for entry in fs::read_dir(source)? {
         let entry = entry?;
         if entry.file_type()?.is_file() {
-            copy_file_atomically(&entry.path(), &destination.join(entry.file_name()))?;
+            copy_file_atomically(
+                &entry.path(),
+                &destination.join(entry.file_name()),
+                run_temp_root,
+            )?;
         }
     }
     Ok(())
@@ -158,6 +181,7 @@ fn copy_directory_files(source: &Path, destination: &Path) -> Result<()> {
 fn copy_matching_files(
     source: &Path,
     destination: &Path,
+    run_temp_root: &Path,
     predicate: impl Fn(&str) -> bool,
 ) -> Result<()> {
     if !source.is_dir() {
@@ -167,45 +191,55 @@ fn copy_matching_files(
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().to_string();
         if entry.file_type()?.is_file() && predicate(&name) {
-            copy_file_atomically(&entry.path(), &destination.join(&name))?;
+            copy_file_atomically(&entry.path(), &destination.join(&name), run_temp_root)?;
         }
     }
     Ok(())
 }
 
-pub fn install_atomic(temp: &Path, dest: &Path, changed: &HashSet<Component>) -> Result<()> {
+pub fn install_atomic(
+    temp: &Path,
+    dest: &Path,
+    run_temp_root: &Path,
+    changed: &HashSet<Component>,
+) -> Result<()> {
     let source_runtime = temp.join("runtime");
     let destination_runtime = dest.join("runtime");
     fs::create_dir_all(&destination_runtime)?;
 
     let manifest = source_runtime.join("manifest.json");
     if manifest.is_file() {
-        copy_file_atomically(&manifest, &destination_runtime.join("manifest.json"))?;
+        copy_file_atomically(
+            &manifest,
+            &destination_runtime.join("manifest.json"),
+            run_temp_root,
+        )?;
     }
 
     if changed.contains(&Component::Node) {
         copy_directory_files(
             &source_runtime.join("node"),
             &destination_runtime.join("node"),
+            run_temp_root,
         )?;
     }
 
     if changed.contains(&Component::Ffmpeg) || changed.contains(&Component::Ffprobe) {
         let source_ffmpeg = source_runtime.join("ffmpeg");
         let destination_ffmpeg = destination_runtime.join("ffmpeg");
-        copy_matching_files(&source_ffmpeg, &destination_ffmpeg, |name| {
+        copy_matching_files(&source_ffmpeg, &destination_ffmpeg, run_temp_root, |name| {
             matches!(
                 name,
                 "LICENSE.txt" | "SOURCE.md" | "THIRD_PARTY_NOTICES.txt"
             )
         })?;
         if changed.contains(&Component::Ffmpeg) {
-            copy_matching_files(&source_ffmpeg, &destination_ffmpeg, |name| {
+            copy_matching_files(&source_ffmpeg, &destination_ffmpeg, run_temp_root, |name| {
                 name.starts_with("ffmpeg")
             })?;
         }
         if changed.contains(&Component::Ffprobe) {
-            copy_matching_files(&source_ffmpeg, &destination_ffmpeg, |name| {
+            copy_matching_files(&source_ffmpeg, &destination_ffmpeg, run_temp_root, |name| {
                 name.starts_with("ffprobe")
             })?;
         }

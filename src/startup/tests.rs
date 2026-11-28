@@ -181,9 +181,9 @@ struct InjectedArtifacts {
 impl InjectedArtifacts {
     fn new(workspace: &Workspace) -> Self {
         Self {
-            zip: workspace.temp_root.join("injected-runtime.zip"),
-            ytdlp: workspace.temp_root.join("injected-yt-dlp.exe"),
-            stage_dir: workspace.temp_root.join("injected-stage"),
+            zip: workspace.run_temp_root.join("injected-runtime.zip"),
+            ytdlp: workspace.run_temp_root.join("injected-yt-dlp.exe"),
+            stage_dir: workspace.run_temp_root.join("injected-stage"),
         }
     }
 
@@ -211,6 +211,10 @@ impl InjectedArtifacts {
         assert!(!self.zip.exists(), "runtime ZIP must be removed");
         assert!(!self.ytdlp.exists(), "yt-dlp artifact must be removed");
         assert!(!self.stage_dir.exists(), "stage directory must be removed");
+        assert!(
+            !self.zip.parent().unwrap().exists(),
+            "run temporary directory must be removed"
+        );
     }
 }
 
@@ -712,6 +716,32 @@ async fn cleanup_removes_temporary_artifacts() {
     artifacts.setup()(&mut ctx);
     cleanup(&ctx).await;
     artifacts.assert_removed();
+}
+
+#[tokio::test]
+async fn cleanup_runs_after_success_and_failure() {
+    let client = http::client();
+    let success = [ScriptOutcome::Done; 8];
+    let mut failure = [ScriptOutcome::Done; 8];
+    failure[0] = ScriptOutcome::Failed;
+
+    for (name, script) in [("success", success), ("failure", failure)] {
+        let root = TestRoot::new(name);
+        let workspace = root.workspace();
+        let artifacts = InjectedArtifacts::new(workspace);
+        let _ = run_script_with_setup(
+            &client,
+            script,
+            workspace,
+            &State::default(),
+            artifacts.setup(),
+        )
+        .await;
+        assert!(
+            !workspace.run_temp_root.exists(),
+            "{name}: run temporary directory must be removed"
+        );
+    }
 }
 
 #[test]

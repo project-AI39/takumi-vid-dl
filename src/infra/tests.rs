@@ -231,7 +231,10 @@ mod install_tests {
         )
         .unwrap();
         let changed: HashSet<Component> = [Component::Ffmpeg].into_iter().collect();
-        install_atomic(&temp, &root, &changed).unwrap();
+        let run_temp = root.join("run");
+        fs::create_dir_all(&run_temp).unwrap();
+        install_atomic(&temp, &root, &run_temp, &changed).unwrap();
+        assert_eq!(fs::read_dir(&run_temp).unwrap().count(), 0);
 
         assert_eq!(
             fs::read(destination.join("ffmpeg/ffmpeg.exe")).unwrap(),
@@ -278,6 +281,45 @@ mod workspace_tests {
         );
         assert!(workspace.runtime_root.is_dir());
         assert!(workspace.temp_root.is_dir());
+        assert_eq!(
+            workspace.run_temp_root.parent(),
+            Some(workspace.temp_root.as_path())
+        );
+        assert!(workspace.run_temp_root.is_dir());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn migrates_legacy_runtime_and_ytdlp() {
+        let root = temp_root("migrate");
+        std::fs::create_dir_all(root.join("runtime/node")).unwrap();
+        std::fs::write(root.join("runtime/node/node.exe"), b"node").unwrap();
+        std::fs::create_dir_all(root.join("yt-dlp")).unwrap();
+        std::fs::write(root.join("yt-dlp/yt-dlp.exe"), b"yt").unwrap();
+
+        let workspace = discover(&root, Platform::WindowsX64).expect("migration should succeed");
+        assert_eq!(
+            std::fs::read(workspace.runtime_root.join("node/node.exe")).unwrap(),
+            b"node"
+        );
+        assert_eq!(
+            std::fs::read(workspace.paths.ytdlp_dir.join("yt-dlp.exe")).unwrap(),
+            b"yt"
+        );
+        assert!(!root.join("runtime").exists());
+        assert!(!root.join("yt-dlp").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn migration_rejects_existing_target() {
+        let root = temp_root("migrate-conflict");
+        std::fs::create_dir_all(root.join(".takumi-vid-dl/runtime/node")).unwrap();
+        std::fs::write(root.join(".takumi-vid-dl/runtime/node/node.exe"), b"new").unwrap();
+        std::fs::create_dir_all(root.join("runtime/node")).unwrap();
+        std::fs::write(root.join("runtime/node/node.exe"), b"old").unwrap();
+
+        assert!(discover(&root, Platform::WindowsX64).is_err());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

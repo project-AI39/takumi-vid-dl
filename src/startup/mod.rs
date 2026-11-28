@@ -135,20 +135,8 @@ async fn remove_dir(path: &std::path::Path) {
     let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&target)).await;
 }
 
-async fn remove_file(path: &std::path::Path) {
-    let _ = tokio::fs::remove_file(path).await;
-}
-
 async fn cleanup(ctx: &BootstrapContext) {
-    if let Some(dir) = &ctx.runtime_stage_dir {
-        remove_dir(dir).await;
-    }
-    if let Some(artifact) = &ctx.runtime_archive {
-        remove_file(&artifact.path).await;
-    }
-    if let Some(artifact) = &ctx.ytdlp_artifact {
-        remove_file(&artifact.path).await;
-    }
+    remove_dir(&ctx.workspace.run_temp_root).await;
 }
 
 #[cfg(test)]

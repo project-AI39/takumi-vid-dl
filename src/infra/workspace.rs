@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{ensure, Context, Result};
 
@@ -53,6 +54,7 @@ pub struct Workspace {
     pub paths: RuntimePaths,
     pub state_path: PathBuf,
     pub temp_root: PathBuf,
+    pub run_temp_root: PathBuf,
 }
 
 fn probe_writable(dir: &Path) -> Result<()> {
@@ -61,6 +63,83 @@ fn probe_writable(dir: &Path) -> Result<()> {
         .with_context(|| format!("directory is not writable: {}", dir.display()))?;
     std::fs::remove_file(&probe)
         .with_context(|| format!("probe file cannot be removed: {}", dir.display()))?;
+    Ok(())
+}
+
+fn run_id() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_nanos())
+        .unwrap_or(0);
+    format!("run-{}-{}", std::process::id(), nanos)
+}
+
+fn move_entry(source: &Path, destination: &Path) -> Result<()> {
+    ensure!(
+        !destination.exists(),
+        "migration target already exists: {}",
+        destination.display()
+    );
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("cannot create migration directory: {}", parent.display()))?;
+    }
+    if source.is_dir() {
+        match std::fs::rename(source, destination) {
+            Ok(()) => return Ok(()),
+            Err(_) => {
+                std::fs::create_dir_all(destination)?;
+                for entry in std::fs::read_dir(source).with_context(|| {
+                    format!("cannot read legacy directory: {}", source.display())
+                })? {
+                    let entry = entry?;
+                    move_entry(&entry.path(), &destination.join(entry.file_name()))?;
+                }
+                std::fs::remove_dir(source)?;
+            }
+        }
+    } else {
+        match std::fs::rename(source, destination) {
+            Ok(()) => {}
+            Err(_) => {
+                std::fs::copy(source, destination).with_context(|| {
+                    format!(
+                        "cannot migrate file from {} to {}",
+                        source.display(),
+                        destination.display()
+                    )
+                })?;
+                std::fs::remove_file(source)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn migrate_legacy(root: &Path, runtime_root: &Path) -> Result<()> {
+    let legacy_runtime = root.join("runtime");
+    if legacy_runtime.is_dir() {
+        for entry in std::fs::read_dir(&legacy_runtime)
+            .with_context(|| format!("cannot read legacy runtime: {}", legacy_runtime.display()))?
+        {
+            let entry = entry?;
+            move_entry(&entry.path(), &runtime_root.join(entry.file_name()))?;
+        }
+        std::fs::remove_dir(&legacy_runtime)?;
+    }
+
+    let legacy_ytdlp = root.join("yt-dlp");
+    if legacy_ytdlp.is_dir() {
+        let target = runtime_root.join("yt-dlp");
+        std::fs::create_dir_all(&target)?;
+        for entry in std::fs::read_dir(&legacy_ytdlp)
+            .with_context(|| format!("cannot read legacy yt-dlp: {}", legacy_ytdlp.display()))?
+        {
+            let entry = entry?;
+            move_entry(&entry.path(), &target.join(entry.file_name()))?;
+        }
+        std::fs::remove_dir(&legacy_ytdlp)?;
+    }
     Ok(())
 }
 
@@ -84,6 +163,12 @@ pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
     probe_writable(&app_root)?;
     probe_writable(&runtime_root)?;
     probe_writable(&temp_root)?;
+    migrate_legacy(root, &runtime_root)?;
+
+    let run_temp_root = temp_root.join(run_id());
+    std::fs::create_dir_all(&run_temp_root)
+        .with_context(|| format!("cannot create run directory: {}", run_temp_root.display()))?;
+    probe_writable(&run_temp_root)?;
 
     let state_path = app_root.join("bootstrap-state.json");
     if state_path.exists() {
@@ -114,5 +199,6 @@ pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
         runtime_root,
         state_path,
         temp_root,
+        run_temp_root,
     })
 }
