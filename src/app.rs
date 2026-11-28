@@ -4,7 +4,7 @@ use tokio::sync::watch;
 
 use crate::cli;
 use crate::core::layout;
-use crate::core::progress::{ProgressState, ResultData};
+use crate::core::progress::{EventSink, ProgressEvent, ProgressState, ResultData};
 use crate::startup;
 
 use crate::infra::http;
@@ -28,7 +28,12 @@ pub async fn run() -> Result<()> {
     let (tx, rx) = watch::channel(ProgressState::default());
     let ui_task = tokio::spawn(ui::run(rx));
 
+    let download_workspace = workspace.clone();
     let mut outcome = startup::run(&tx, workspace, state, http::client()).await;
+
+    // bootstrap の最終パネルを確定させてから、download の行出力を始める。
+    drop(tx);
+    ui_task.await.context("ui task failed")??;
 
     if outcome.is_ok() && args.has_url() {
         let mut ctx = video::DownloadContext {
@@ -36,11 +41,12 @@ pub async fn run() -> Result<()> {
                 url: args.url.clone(),
                 ytdlp_args: args.ytdlp_args.clone(),
             },
+            ..Default::default()
         };
         if let Err(error) = phase::run_phase(
             &mut ctx,
-            &video::DownloadRunner,
-            &tx,
+            &video::DownloadRunner::new(download_workspace),
+            &NoopSink,
             OffsetDateTime::now_utc(),
             |_| ResultData::default(),
         )
@@ -49,8 +55,11 @@ pub async fn run() -> Result<()> {
             outcome = Err(error);
         }
     }
-
-    drop(tx);
-    ui_task.await.context("ui task failed")??;
     outcome
+}
+
+struct NoopSink;
+
+impl EventSink for NoopSink {
+    fn emit(&self, _event: ProgressEvent) {}
 }

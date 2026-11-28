@@ -16,9 +16,9 @@
 
 ## 3. download phase とアプリ境界
 
-- [ ] 3.1 `DownloadStep` を `Prepare` / `Execute` の2段階へ拡張し、`PhaseRunner` の fail-fast と未実行段階 halt を維持する。verify: 注入された成功・失敗シナリオで段階呼び出しと公開順を検証する unit test が pass すること
-- [ ] 3.2 `app::run()` が bootstrap 完了直後に UI task を join し、download phase を no-op sink で実行する。verify: 引数なし起動の 6561 オラクルと出力比較が不変で、`app.rs` に UI join より前の download 実行が無いこと
-- [ ] 3.3 S3 ゲートを実行し、結果を task 行へ追記する。verify: `cargo test` が追加分を含めて pass / 6561 pass / 実 TTY で引数なし起動の表示がユーザー確認で従来どおり
+- [x] 3.1 `DownloadStep` を `Prepare` / `Execute` の2段階へ拡張し、`PhaseRunner` の fail-fast と未実行段階 halt を維持する。verify: 注入された成功・失敗シナリオで段階呼び出しと公開順を検証する unit test が pass すること
+- [x] 3.2 `app::run()` が bootstrap 完了直後に UI task を join し、download phase を no-op sink で実行する。verify: 引数なし起動の 6561 オラクルと出力比較が不変で、`app.rs` に UI join より前の download 実行が無いこと
+- [x] 3.3 S3 ゲートを実行し、結果を task 行へ追記する。verify: `cargo test` が追加分を含めて pass / 6561 pass / 実 TTY で引数なし起動の表示がユーザー確認で従来どおり — PASS（93+2 / 6561 pass / ANSI・bareCR なし / 比較行一致 / TTY ユーザー確認済み）
 
 ## 4. capability spec と README
 

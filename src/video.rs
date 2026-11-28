@@ -1,12 +1,17 @@
+use std::ffi::OsString;
 use std::future::Future;
+use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{ensure, Result};
 use time::OffsetDateTime;
 
+use crate::cli;
 use crate::core::progress::{EventSink, Outcome, Phase, ResultData, StepRef};
+use crate::infra::process;
+use crate::infra::workspace::Workspace;
 use crate::phase::PhaseRunner;
 
-/// 将来 URL と yt-dlp 引数を保持する入力。この change では空の型だけを用意する。
+/// URL と yt-dlp 引数を保持する入力。
 #[derive(Clone, Debug, Default)]
 pub struct DownloadRequest {
     pub url: Option<String>,
@@ -16,12 +21,14 @@ pub struct DownloadRequest {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DownloadStep {
     Prepare,
+    Execute,
 }
 
 impl DownloadStep {
     pub fn label(self) -> &'static str {
         match self {
             Self::Prepare => "prepare",
+            Self::Execute => "execute",
         }
     }
 }
@@ -29,9 +36,20 @@ impl DownloadStep {
 #[derive(Clone, Debug, Default)]
 pub struct DownloadContext {
     pub request: DownloadRequest,
+    pub argv: Vec<String>,
+    pub ytdlp_path: Option<PathBuf>,
+    pub path_env: Option<OsString>,
 }
 
-pub struct DownloadRunner;
+pub struct DownloadRunner {
+    pub workspace: Workspace,
+}
+
+impl DownloadRunner {
+    pub fn new(workspace: Workspace) -> Self {
+        Self { workspace }
+    }
+}
 
 impl PhaseRunner for DownloadRunner {
     type Step = DownloadStep;
@@ -40,7 +58,7 @@ impl PhaseRunner for DownloadRunner {
     const PHASE: Phase = Phase::Download;
 
     fn steps() -> &'static [DownloadStep] {
-        &[DownloadStep::Prepare]
+        &[DownloadStep::Prepare, DownloadStep::Execute]
     }
 
     fn step_ref(step: DownloadStep) -> StepRef {
@@ -49,12 +67,46 @@ impl PhaseRunner for DownloadRunner {
 
     fn run<'a>(
         &'a self,
-        _step: DownloadStep,
-        _ctx: &'a mut DownloadContext,
+        step: DownloadStep,
+        ctx: &'a mut DownloadContext,
         _sink: &'a dyn EventSink,
         _partial: ResultData,
         _now: OffsetDateTime,
     ) -> impl Future<Output = Result<Outcome>> + 'a {
-        async { Ok(Outcome::Skipped) }
+        async move {
+            match step {
+                DownloadStep::Prepare => {
+                    let url = ctx
+                        .request
+                        .url
+                        .as_deref()
+                        .ok_or_else(|| anyhow::anyhow!("URL が指定されていません"))?;
+                    ensure!(!url.is_empty(), "URL が空です");
+                    let path = self.workspace.paths.ytdlp_exe(self.workspace.platform);
+                    ensure!(
+                        path.is_file(),
+                        "yt-dlp が配置されていません: {}",
+                        path.display()
+                    );
+                    ctx.argv = cli::ytdlp_argv(url, &ctx.request.ytdlp_args);
+                    ctx.path_env = Some(process::yt_dlp_path_env(&self.workspace.paths)?);
+                    ctx.ytdlp_path = Some(path);
+                    Ok(Outcome::Done)
+                }
+                DownloadStep::Execute => {
+                    let path = ctx
+                        .ytdlp_path
+                        .take()
+                        .ok_or_else(|| anyhow::anyhow!("yt-dlp のパスが未確定です"))?;
+                    let path_env = ctx
+                        .path_env
+                        .as_deref()
+                        .ok_or_else(|| anyhow::anyhow!("PATH が未確定です"))?;
+                    let status = process::run_ytdlp(&path, &ctx.argv, path_env).await?;
+                    ensure!(status.success(), "yt-dlp が失敗しました: {status}");
+                    Ok(Outcome::Done)
+                }
+            }
+        }
     }
 }
