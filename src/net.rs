@@ -8,7 +8,7 @@ use reqwest::header::USER_AGENT;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-use crate::integrity::format_hash;
+use crate::core::verify::format_hash;
 
 /// 取得済みの一時ファイルと、ストリーミング中に計算した SHA-256。
 #[derive(Clone, Debug)]
@@ -247,7 +247,7 @@ mod tests {
         server.await.unwrap();
 
         assert_eq!(std::fs::read(&artifact.path).unwrap(), b"hello");
-        assert_eq!(artifact.sha256, crate::integrity::sha256_hex(b"hello"));
+        assert_eq!(artifact.sha256, crate::core::verify::sha256_hex(b"hello"));
         assert_eq!(artifact.name, "asset.bin");
         std::fs::remove_dir_all(&dir).unwrap();
     }

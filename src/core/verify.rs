@@ -4,6 +4,8 @@ use anyhow::{anyhow, ensure, Context, Result};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use crate::core::state::Component;
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct ToolVersions {
     pub node: String,
@@ -123,11 +125,25 @@ pub fn validate_manifest_info(
     Ok(info.tools.clone())
 }
 
+/// ローカルとリモートの tool version を比較し、更新対象を返す。
+pub fn compare_components(local: &ToolVersions, remote: &ToolVersions) -> Vec<Component> {
+    let mut changed = Vec::new();
+    if local.node != remote.node {
+        changed.push(Component::Node);
+    }
+    if local.ffmpeg != remote.ffmpeg {
+        changed.push(Component::Ffmpeg);
+    }
+    if local.ffprobe != remote.ffprobe {
+        changed.push(Component::Ffprobe);
+    }
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::compare_components;
-    use crate::state::Component;
+    use crate::core::state::Component;
 
     #[test]
     fn computes_known_sha256() {

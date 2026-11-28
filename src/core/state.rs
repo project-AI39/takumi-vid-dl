@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -93,38 +91,6 @@ fn parse_time(value: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(value, &Rfc3339).ok()
 }
 
-pub fn load(path: &Path) -> Result<State> {
-    if !path.exists() {
-        return Ok(State::default());
-    }
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("cannot read state file: {}", path.display()))?;
-    let mut state: State = serde_json::from_str(&text)
-        .with_context(|| format!("invalid state file: {}", path.display()))?;
-    anyhow::ensure!(
-        state.version == 1,
-        "unsupported state version: {}",
-        state.version
-    );
-    for component in Component::all() {
-        state
-            .components
-            .entry(component.key().to_string())
-            .or_default();
-    }
-    Ok(state)
-}
-
-pub fn save(path: &Path, state: &State) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let text = serde_json::to_string_pretty(state).context("cannot serialize state")?;
-    std::fs::write(path, text)
-        .with_context(|| format!("cannot write state file: {}", path.display()))?;
-    Ok(())
-}
-
 pub fn needs_check(state: &State, component: Component, now: OffsetDateTime) -> bool {
     let Some(last) = state.component(component).last_checked_at.as_deref() else {
         return true;
@@ -148,6 +114,7 @@ pub fn mark_updated(state: &mut State, component: Component, version: &str, now:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::infra::workspace::{load, save};
     use std::path::PathBuf;
     use time::Duration;
 

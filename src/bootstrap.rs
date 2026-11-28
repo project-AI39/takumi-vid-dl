@@ -6,16 +6,17 @@ use std::time::Instant;
 use anyhow::{anyhow, Result};
 use time::OffsetDateTime;
 
-use crate::integrity::{AggregateManifest, ToolVersions};
-use crate::net::DownloadedFile;
-use crate::phase::{self, PhaseRunner};
-use crate::progress::{
+use crate::core::progress::{
     EventSink, Outcome, Phase, ProgressEvent, ResultData, ResultKey, ResultRow, Stage, StepRef,
 };
-use crate::state::{self, Component, State};
-use crate::versions::VersionLine;
-use crate::workspace::Workspace;
-use crate::{runtime, versions, ytdlp};
+use crate::core::state::{self, Component, State};
+use crate::core::verify::{self, AggregateManifest, ToolVersions};
+use crate::core::versions::{self, VersionLine};
+use crate::infra::process;
+use crate::infra::workspace::{self, Workspace};
+use crate::net::DownloadedFile;
+use crate::phase::{self, PhaseRunner};
+use crate::{runtime, ytdlp};
 
 #[derive(Clone, Debug)]
 pub struct BootstrapPlan {
@@ -24,11 +25,11 @@ pub struct BootstrapPlan {
 }
 
 impl BootstrapPlan {
-    pub fn compute(state: &crate::state::State, now: OffsetDateTime) -> Self {
+    pub fn compute(state: &crate::core::state::State, now: OffsetDateTime) -> Self {
         let runtime_needed = Component::runtime_components()
             .iter()
-            .any(|component| crate::state::needs_check(state, *component, now));
-        let ytdlp_needed = crate::state::needs_check(state, Component::Ytdlp, now);
+            .any(|component| crate::core::state::needs_check(state, *component, now));
+        let ytdlp_needed = crate::core::state::needs_check(state, Component::Ytdlp, now);
         Self {
             runtime_needed,
             ytdlp_needed,
@@ -38,7 +39,7 @@ impl BootstrapPlan {
 
 #[derive(Debug)]
 pub struct BootstrapContext {
-    pub state: crate::state::State,
+    pub state: crate::core::state::State,
     pub workspace: Workspace,
     pub client: reqwest::Client,
     pub runtime_archive: Option<DownloadedFile>,
@@ -56,7 +57,7 @@ pub struct BootstrapContext {
 
 impl BootstrapContext {
     pub fn new(
-        state: crate::state::State,
+        state: crate::core::state::State,
         workspace: Workspace,
         client: reqwest::Client,
         plan: BootstrapPlan,
@@ -191,7 +192,7 @@ impl Stage {
                 for component in Component::runtime_components() {
                     state::mark_checked(&mut ctx.state, component, now);
                 }
-                state::save(&ctx.workspace.state_path, &ctx.state)?;
+                workspace::save(&ctx.workspace.state_path, &ctx.state)?;
                 let (manifest, sums, artifact) =
                     runtime::fetch_runtime(&ctx.workspace, &ctx.client).await?;
                 ctx.runtime_manifest = Some(manifest);
@@ -210,7 +211,7 @@ impl Stage {
                 let tools =
                     runtime::verify_runtime(manifest, sums, artifact, ctx.workspace.platform)?;
                 ctx.changed
-                    .extend(runtime::compare_components(&ctx.local_tools(), &tools));
+                    .extend(verify::compare_components(&ctx.local_tools(), &tools));
                 ctx.remote_tools = Some(tools);
                 Ok(Outcome::Done)
             }
@@ -254,7 +255,7 @@ impl Stage {
                     return Ok(Outcome::Skipped);
                 }
                 state::mark_checked(&mut ctx.state, Component::Ytdlp, now);
-                state::save(&ctx.workspace.state_path, &ctx.state)?;
+                workspace::save(&ctx.workspace.state_path, &ctx.state)?;
                 let installed = ctx
                     .state
                     .component(Component::Ytdlp)
@@ -280,7 +281,7 @@ impl Stage {
             }
             Stage::VersionCheck => {
                 let found =
-                    versions::check_all(&ctx.workspace.paths, ctx.workspace.platform).await?;
+                    process::check_all(&ctx.workspace.paths, ctx.workspace.platform).await?;
                 ctx.versions = Some(found);
                 Ok(Outcome::Done)
             }

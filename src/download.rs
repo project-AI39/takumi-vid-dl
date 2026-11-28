@@ -3,8 +3,8 @@ use std::future::Future;
 use anyhow::Result;
 use time::OffsetDateTime;
 
+use crate::core::progress::{EventSink, Outcome, Phase, ResultData, StepRef};
 use crate::phase::PhaseRunner;
-use crate::progress::{EventSink, Outcome, Phase, ResultData, StepRef};
 
 /// 将来 URL と yt-dlp 引数を保持する入力。この change では空の型だけを用意する。
 #[derive(Clone, Debug, Default)]

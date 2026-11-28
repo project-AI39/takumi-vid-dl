@@ -6,12 +6,12 @@ use serde::Deserialize;
 use time::OffsetDateTime;
 
 use crate::archive;
-use crate::integrity::{self, AggregateManifest, ToolVersions};
+use crate::core::layout;
+use crate::core::state::{self, Component, State};
+use crate::core::verify::{self, AggregateManifest, ToolVersions};
+use crate::infra::workspace::{self, Workspace};
 use crate::net;
 use crate::net::DownloadedFile;
-use crate::platform;
-use crate::state::{self, Component, State};
-use crate::workspace::{self, Workspace};
 
 const RELEASE_API: &str =
     "https://api.github.com/repos/project-AI39/takumi-vid-dl/releases/tags/runtime-v1.0.0";
@@ -44,14 +44,14 @@ pub async fn fetch_runtime(
     let release: Release = net::fetch_json(RELEASE_API, client)
         .await
         .context("failed to fetch runtime release")?;
-    let zip_name = platform::runtime_asset(workspace.platform, workspace::RUNTIME_TAG);
+    let zip_name = layout::runtime_asset(workspace.platform, workspace::RUNTIME_TAG);
     let zip_url = asset_url(&release, &zip_name)?;
     let sums_url = asset_url(&release, workspace::RUNTIME_SUMS)?;
     let manifest_url = asset_url(&release, workspace::RUNTIME_MANIFEST)?;
 
     let sums_bytes = net::download_bytes(sums_url, client).await?;
     let sums_text = String::from_utf8(sums_bytes).context("runtime checksums are not UTF-8")?;
-    let sums = integrity::parse_sha256sums(&sums_text)?;
+    let sums = verify::parse_sha256sums(&sums_text)?;
 
     let manifest_bytes = net::download_bytes(manifest_url, client).await?;
     let manifest: AggregateManifest =
@@ -66,7 +66,7 @@ pub fn verify_runtime(
     manifest: &AggregateManifest,
     sums: &HashMap<String, String>,
     artifact: &DownloadedFile,
-    platform: platform::Platform,
+    platform: layout::Platform,
 ) -> Result<ToolVersions> {
     let expected = sums
         .get(&artifact.name)
@@ -79,21 +79,7 @@ pub fn verify_runtime(
     let size = std::fs::metadata(&artifact.path)
         .with_context(|| format!("cannot stat {}", artifact.path.display()))?
         .len();
-    integrity::validate_manifest_info(manifest, platform.id(), size, &artifact.sha256)
-}
-
-pub fn compare_components(local: &ToolVersions, remote: &ToolVersions) -> Vec<Component> {
-    let mut changed = Vec::new();
-    if local.node != remote.node {
-        changed.push(Component::Node);
-    }
-    if local.ffmpeg != remote.ffmpeg {
-        changed.push(Component::Ffmpeg);
-    }
-    if local.ffprobe != remote.ffprobe {
-        changed.push(Component::Ffprobe);
-    }
-    changed
+    verify::validate_manifest_info(manifest, platform.id(), size, &artifact.sha256)
 }
 
 /// 一時ファイルから変更対象だけを展開する。終わったら展開先ディレクトリを返す。
@@ -122,7 +108,7 @@ pub async fn extract_staged(
     {
         let inner = std::fs::read(temporary.join("runtime/manifest.json"))
             .context("runtime manifest missing from ZIP")?;
-        integrity::verify_hash(&inner, expected)?;
+        verify::verify_hash(&inner, expected)?;
     }
     Ok(temporary)
 }
@@ -169,7 +155,7 @@ pub async fn install_staged(
             state::mark_updated(state, component, version, now);
         }
     }
-    state::save(&workspace.state_path, state)
+    workspace::save(&workspace.state_path, state)
 }
 
 pub async fn remove_dir(path: &Path) {

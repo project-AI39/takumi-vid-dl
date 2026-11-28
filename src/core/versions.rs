@@ -1,11 +1,10 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Output;
 
-use anyhow::{anyhow, Context, Result};
-use tokio::process::Command;
+use anyhow::{anyhow, Result};
 
-use crate::platform::Platform;
-use crate::workspace::RuntimePaths;
+use crate::core::layout::Platform;
+use crate::core::layout::RuntimePaths;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Tool {
@@ -25,7 +24,7 @@ impl Tool {
         }
     }
 
-    fn args(self) -> &'static [&'static str] {
+    pub(crate) fn args(self) -> &'static [&'static str] {
         match self {
             Tool::Node | Tool::Ytdlp => &["--version"],
             Tool::Ffmpeg | Tool::Ffprobe => &["-version"],
@@ -63,7 +62,7 @@ pub fn tool_paths(runtime: &RuntimePaths, platform: Platform) -> Vec<(Tool, Path
     ]
 }
 
-fn process_output(tool: Tool, output: Output) -> Result<String> {
+pub(crate) fn process_output(tool: Tool, output: Output) -> Result<String> {
     if !output.status.success() {
         return Err(anyhow!(
             "{} exited with {}: {}",
@@ -77,15 +76,6 @@ fn process_output(tool: Tool, output: Output) -> Result<String> {
         &stdout,
         tool != Tool::Ffmpeg && tool != Tool::Ffprobe,
     ))
-}
-
-async fn run_version(tool: Tool, path: &Path) -> Result<String> {
-    let output = Command::new(path)
-        .args(tool.args())
-        .output()
-        .await
-        .with_context(|| format!("cannot start {}", path.display()))?;
-    process_output(tool, output)
 }
 
 pub fn first_line(output: &str, keep_all: bool) -> String {
@@ -107,18 +97,11 @@ pub fn first_line(output: &str, keep_all: bool) -> String {
     }
 }
 
-pub async fn check_all(runtime: &RuntimePaths, platform: Platform) -> Result<Vec<VersionLine>> {
-    let mut results = Vec::new();
-    for (tool, path) in tool_paths(runtime, platform) {
-        let text = run_version(tool, &path).await?;
-        results.push(VersionLine { tool, text });
-    }
-    Ok(results)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context;
+    use std::path::Path;
     use std::process::{Command as StdCommand, ExitStatus};
 
     fn run_version_with<F>(tool: Tool, path: &Path, runner: F) -> Result<String>

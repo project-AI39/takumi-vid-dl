@@ -9,7 +9,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 use tokio::sync::watch;
 
-use crate::progress::{ProgressState, ResultRow, Stage, StageStatus};
+use crate::core::progress::{ProgressState, ResultRow, Stage, StageStatus};
 
 const PANEL_WIDTH: u16 = 96;
 const PANEL_BG: Color = Color::Rgb(16, 18, 28);

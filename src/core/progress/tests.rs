@@ -1,6 +1,7 @@
 use super::*;
 use crate::bootstrap::BootstrapContext;
-use crate::state::Component;
+use crate::core::state::Component;
+use std::time::Duration;
 
 #[test]
 fn result_keys_keep_cli_and_panel_labels() {
@@ -141,17 +142,17 @@ fn finish_keeps_result_and_error_separate() {
 
 #[test]
 fn context_slots_carry_stage_outputs() {
-    let workspace = crate::workspace::discover(
+    let workspace = crate::infra::workspace::discover(
         &std::env::temp_dir().join(format!("progress-ctx-{}", std::process::id())),
-        crate::platform::detect().unwrap(),
+        crate::core::layout::detect().unwrap(),
     )
     .unwrap();
     let plan = crate::bootstrap::BootstrapPlan::compute(
-        &crate::state::State::default(),
+        &crate::core::state::State::default(),
         time::OffsetDateTime::now_utc(),
     );
     let mut ctx = BootstrapContext::new(
-        crate::state::State::default(),
+        crate::core::state::State::default(),
         workspace,
         reqwest::Client::new(),
         plan,
@@ -163,8 +164,8 @@ fn context_slots_carry_stage_outputs() {
     assert!(ctx.versions.is_none());
 
     ctx.changed.insert(Component::Node);
-    ctx.versions = Some(vec![crate::versions::VersionLine {
-        tool: crate::versions::Tool::Node,
+    ctx.versions = Some(vec![crate::core::versions::VersionLine {
+        tool: crate::core::versions::Tool::Node,
         text: "v26.13.1".into(),
     }]);
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::progress::{ResultData, ResultKey};
+use crate::core::progress::{ResultData, ResultKey};
 use std::time::Duration;
 
 fn strip_ansi(text: &str) -> String {

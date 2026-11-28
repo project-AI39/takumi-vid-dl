@@ -2,48 +2,47 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context, Result};
 
-use crate::platform::{runtime_asset, ytdlp_asset, Platform};
+use crate::core::layout::{runtime_asset, ytdlp_asset, Platform, RuntimePaths};
+use crate::core::state::{Component, State};
+
+/// state ファイルを読み込む。存在しなければ既定値を返す。
+pub fn load(path: &Path) -> Result<State> {
+    if !path.exists() {
+        return Ok(State::default());
+    }
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("cannot read state file: {}", path.display()))?;
+    let mut state: State = serde_json::from_str(&text)
+        .with_context(|| format!("invalid state file: {}", path.display()))?;
+    ensure!(
+        state.version == 1,
+        "unsupported state version: {}",
+        state.version
+    );
+    for component in Component::all() {
+        state
+            .components
+            .entry(component.key().to_string())
+            .or_default();
+    }
+    Ok(state)
+}
+
+/// state ファイルへ書き出す。
+pub fn save(path: &Path, state: &State) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let text = serde_json::to_string_pretty(state).context("cannot serialize state")?;
+    std::fs::write(path, text)
+        .with_context(|| format!("cannot write state file: {}", path.display()))?;
+    Ok(())
+}
 
 pub const RUNTIME_TAG: &str = "runtime-v1.0.0";
 pub const RUNTIME_SUMS: &str = "runtime-v1.0.0-SHA256SUMS";
 pub const RUNTIME_MANIFEST: &str = "runtime-v1.0.0-manifest.json";
 pub const YTDLP_SUMS: &str = "SHA2-256SUMS";
-
-/// runtime 配下の配置を一箇所で定義する。
-#[derive(Clone, Debug)]
-pub struct RuntimePaths {
-    pub node_dir: PathBuf,
-    pub ffmpeg_dir: PathBuf,
-    pub ytdlp_dir: PathBuf,
-    pub manifest_path: PathBuf,
-}
-
-impl RuntimePaths {
-    pub const NODE: &'static str = "runtime/node";
-    pub const FFMPEG: &'static str = "runtime/ffmpeg";
-    pub const YTDLP: &'static str = "runtime/yt-dlp";
-    pub const MANIFEST: &'static str = "runtime/manifest.json";
-
-    pub fn new(runtime_root: &Path) -> Self {
-        Self {
-            node_dir: runtime_root.join("node"),
-            ffmpeg_dir: runtime_root.join("ffmpeg"),
-            ytdlp_dir: runtime_root.join("yt-dlp"),
-            manifest_path: runtime_root.join("manifest.json"),
-        }
-    }
-
-    pub fn ytdlp_exe(&self, platform: Platform) -> PathBuf {
-        let asset = ytdlp_asset(platform);
-        let suffix = if cfg!(windows) { ".exe" } else { "" };
-        let name = if asset.ends_with(".exe") {
-            asset.to_string()
-        } else {
-            format!("{asset}{suffix}")
-        };
-        self.ytdlp_dir.join(name)
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct Workspace {

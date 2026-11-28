@@ -3,7 +3,9 @@ use std::future::Future;
 use anyhow::Result;
 use time::OffsetDateTime;
 
-use crate::progress::{Completion, EventSink, Outcome, Phase, ProgressEvent, ResultData, StepRef};
+use crate::core::progress::{
+    Completion, EventSink, Outcome, Phase, ProgressEvent, ResultData, StepRef,
+};
 
 /// フェーズごとの段階実行手段。run_phase が共通の fail-fast 制御を提供する。
 pub trait PhaseRunner {

@@ -1,4 +1,42 @@
+use std::path::{Path, PathBuf};
+
 use anyhow::{anyhow, Result};
+
+/// runtime 配下の配置を一箇所で定義する。
+#[derive(Clone, Debug)]
+pub struct RuntimePaths {
+    pub node_dir: PathBuf,
+    pub ffmpeg_dir: PathBuf,
+    pub ytdlp_dir: PathBuf,
+    pub manifest_path: PathBuf,
+}
+
+impl RuntimePaths {
+    pub const NODE: &'static str = "runtime/node";
+    pub const FFMPEG: &'static str = "runtime/ffmpeg";
+    pub const YTDLP: &'static str = "runtime/yt-dlp";
+    pub const MANIFEST: &'static str = "runtime/manifest.json";
+
+    pub fn new(runtime_root: &Path) -> Self {
+        Self {
+            node_dir: runtime_root.join("node"),
+            ffmpeg_dir: runtime_root.join("ffmpeg"),
+            ytdlp_dir: runtime_root.join("yt-dlp"),
+            manifest_path: runtime_root.join("manifest.json"),
+        }
+    }
+
+    pub fn ytdlp_exe(&self, platform: Platform) -> PathBuf {
+        let asset = ytdlp_asset(platform);
+        let suffix = if cfg!(windows) { ".exe" } else { "" };
+        let name = if asset.ends_with(".exe") {
+            asset.to_string()
+        } else {
+            format!("{asset}{suffix}")
+        };
+        self.ytdlp_dir.join(name)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Platform {

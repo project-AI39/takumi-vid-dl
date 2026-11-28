@@ -1,15 +1,15 @@
 use super::*;
-use crate::net;
-use crate::net::DownloadedFile;
-use crate::phase::PhaseRunner;
-use crate::platform;
-use crate::progress::{
+use crate::core::layout;
+use crate::core::progress::{
     Completion, EventShape, EventSink, ProgressEvent, ProgressState, ResultKey, StageStatus,
     StepRef,
 };
-use crate::state::State;
-use crate::versions::{Tool, VersionLine};
-use crate::workspace;
+use crate::core::state::State;
+use crate::core::versions::{Tool, VersionLine};
+use crate::infra::workspace;
+use crate::net;
+use crate::net::DownloadedFile;
+use crate::phase::PhaseRunner;
 use std::cell::{Cell, RefCell};
 use tokio::sync::watch;
 
@@ -117,7 +117,7 @@ impl TestRoot {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        Self(workspace::discover(&root, platform::detect().unwrap()).unwrap())
+        Self(workspace::discover(&root, layout::detect().unwrap()).unwrap())
     }
 
     fn workspace(&self) -> &Workspace {

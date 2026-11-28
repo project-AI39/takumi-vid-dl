@@ -4,12 +4,12 @@ use anyhow::{anyhow, Context, Result};
 use reqwest::Client;
 use time::OffsetDateTime;
 
-use crate::integrity;
+use crate::core::layout::{self, Platform};
+use crate::core::state::{self, Component, State};
+use crate::core::verify;
+use crate::infra::workspace::{self, Workspace};
 use crate::net;
 use crate::net::DownloadedFile;
-use crate::platform::{self, Platform};
-use crate::state::{self, Component, State};
-use crate::workspace::{self, Workspace};
 
 const RELEASES_LATEST: &str =
     "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest";
@@ -34,7 +34,7 @@ pub async fn fetch_latest(client: &Client) -> Result<Release> {
 }
 
 pub fn select_asset(release: &Release, platform: Platform) -> Result<Asset> {
-    let name = platform::ytdlp_asset(platform);
+    let name = layout::ytdlp_asset(platform);
     release
         .assets
         .iter()
@@ -64,7 +64,7 @@ pub async fn fetch_ytdlp(
         .ok_or_else(|| anyhow!("yt-dlp SHA2-256SUMS asset is missing"))?;
     let checksums = net::download_bytes(&sums_asset.browser_download_url, client).await?;
     let checksums_text = String::from_utf8(checksums).context("checksums are not UTF-8")?;
-    let sums = integrity::parse_sha256sums(&checksums_text)?;
+    let sums = verify::parse_sha256sums(&checksums_text)?;
     let expected = sums
         .get(&asset.name)
         .ok_or_else(|| anyhow!("checksum missing for {}", asset.name))?;
@@ -92,7 +92,7 @@ pub fn install_from_file(
     workspace: &Workspace,
 ) -> Result<()> {
     let bytes = std::fs::read(path).context("cannot read downloaded yt-dlp")?;
-    integrity::verify_hash(&bytes, expected)?;
+    verify::verify_hash(&bytes, expected)?;
 
     let directory = &workspace.paths.ytdlp_dir;
     std::fs::create_dir_all(directory)?;
@@ -128,13 +128,13 @@ pub async fn install_ytdlp(
         .context("yt-dlp install task failed")??;
 
     state::mark_updated(state, Component::Ytdlp, tag, now);
-    state::save(&workspace.state_path, state)
+    workspace::save(&workspace.state_path, state)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::integrity::sha256_hex;
+    use crate::core::verify::sha256_hex;
     use std::path::PathBuf;
 
     fn release() -> Release {
@@ -190,7 +190,7 @@ mod tests {
         let source = root.join("yt-dlp.exe");
         std::fs::write(&source, b"binary").unwrap();
         let workspace =
-            crate::workspace::discover(&root.join("app"), Platform::WindowsX64).unwrap();
+            crate::infra::workspace::discover(&root.join("app"), Platform::WindowsX64).unwrap();
 
         install_from_file(&source, &sha256_hex(b"binary"), "yt-dlp.exe", &workspace).unwrap();
         assert_eq!(

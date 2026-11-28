@@ -6,8 +6,8 @@ use std::path::{Component as PathComponent, Path};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use zip::ZipArchive;
 
-use crate::state::Component;
-use crate::workspace::RuntimePaths;
+use crate::core::layout::RuntimePaths;
+use crate::core::state::Component;
 
 #[cfg(unix)]
 fn is_executable_name(name: &str) -> bool {
