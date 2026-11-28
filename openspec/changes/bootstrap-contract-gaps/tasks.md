@@ -26,4 +26,4 @@
 
 ## 4. 最終受入
 
-- [ ] 4.1 全ゲートを通し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` 76+2 / 非TTY の ANSI・bareCR なし / 比較行一致 / 実 TTY の表示がユーザー確認で従来どおり / `openspec validate --all --strict` 7件 pass
+- [x] 4.1 全ゲートを通し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` 76+2 / 非TTY の ANSI・bareCR なし / 比較行一致 / 実 TTY の表示がユーザー確認で従来どおり / `openspec validate --all --strict` 7件 pass — PASS（85+2 / fmt 0 / warning 0 / ANSI・bareCR なし / 比較行一致 / TTY ユーザー確認済み / validate 9件 pass＝7 spec + 2 change / run-* 残り 0）
