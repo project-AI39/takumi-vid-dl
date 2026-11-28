@@ -9,7 +9,16 @@ pub struct Args {
 
 impl Args {
     pub fn parse() -> Result<Self> {
-        let extra: Vec<String> = std::env::args().skip(1).collect();
+        Self::parse_from(std::env::args().skip(1))
+    }
+
+    /// argv を注入して検証する。URL の解釈はまだ行わない。
+    pub fn parse_from<I, T>(args: I) -> Result<Self>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<String>,
+    {
+        let extra: Vec<String> = args.into_iter().map(Into::into).collect();
         ensure!(extra.is_empty(), "引数はまだ受け付けていません");
         Ok(Self {
             url: None,

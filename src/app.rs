@@ -14,7 +14,7 @@ use crate::ui;
 use crate::video;
 
 /// フェーズ順とイベント channel / UI task の寿命を所有する。
-pub async fn run() -> Result<Vec<String>> {
+pub async fn run() -> Result<()> {
     let args = cli::Args::parse()?;
 
     let executable = std::env::current_exe().context("cannot determine executable path")?;
@@ -28,26 +28,29 @@ pub async fn run() -> Result<Vec<String>> {
     let (tx, rx) = watch::channel(ProgressState::default());
     let ui_task = tokio::spawn(ui::run(rx));
 
-    let lines = startup::run(&tx, workspace, state, http::client()).await;
+    let mut outcome = startup::run(&tx, workspace, state, http::client()).await;
 
-    if lines.is_ok() && args.has_url() {
+    if outcome.is_ok() && args.has_url() {
         let mut ctx = video::DownloadContext {
             request: video::DownloadRequest {
                 url: args.url.clone(),
                 ytdlp_args: args.ytdlp_args.clone(),
             },
         };
-        phase::run_phase(
+        if let Err(error) = phase::run_phase(
             &mut ctx,
             &video::DownloadRunner,
             &tx,
             OffsetDateTime::now_utc(),
             |_| ResultData::default(),
         )
-        .await?;
+        .await
+        {
+            outcome = Err(error);
+        }
     }
 
     drop(tx);
     ui_task.await.context("ui task failed")??;
-    lines
+    outcome
 }

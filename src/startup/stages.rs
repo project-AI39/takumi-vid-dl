@@ -27,7 +27,7 @@ impl Stage {
                 for component in Component::runtime_components() {
                     state::mark_checked(&mut ctx.state, component, now);
                 }
-                workspace::save(&ctx.workspace.state_path, &ctx.state)?;
+                workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
                 let (manifest, sums, artifact) =
                     runtime::fetch_runtime(&ctx.workspace, &ctx.client).await?;
                 ctx.runtime_manifest = Some(manifest);
@@ -51,7 +51,7 @@ impl Stage {
                         .collect();
                 ctx.changed.extend(changed.iter().copied());
                 runtime::finalize_unchanged(&mut ctx.state, &tools, &changed, now);
-                workspace::save(&ctx.workspace.state_path, &ctx.state)?;
+                workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
                 ctx.remote_tools = Some(tools);
                 Ok(Outcome::Done)
             }
@@ -95,7 +95,7 @@ impl Stage {
                     return Ok(Outcome::Skipped);
                 }
                 state::mark_checked(&mut ctx.state, Component::Ytdlp, now);
-                workspace::save(&ctx.workspace.state_path, &ctx.state)?;
+                workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
                 let installed = ctx
                     .state
                     .component(Component::Ytdlp)
@@ -106,7 +106,7 @@ impl Stage {
                 ctx.ytdlp_current = artifact.is_none();
                 if ctx.ytdlp_current {
                     ytdlp::finalize_current(&mut ctx.state, &tag, now);
-                    workspace::save(&ctx.workspace.state_path, &ctx.state)?;
+                    workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
                 }
                 ctx.ytdlp_artifact = artifact;
                 ctx.ytdlp_tag = Some(tag);

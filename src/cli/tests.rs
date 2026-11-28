@@ -6,6 +6,18 @@ mod cli_tests {
         let args = Args::default();
         let _ = args;
     }
+
+    #[test]
+    fn parse_from_accepts_no_arguments() {
+        let args = Args::parse_from(Vec::<String>::new()).unwrap();
+        assert!(!args.has_url());
+        assert!(args.ytdlp_args.is_empty());
+    }
+
+    #[test]
+    fn parse_from_rejects_extra_arguments() {
+        assert!(Args::parse_from(["url".to_string()]).is_err());
+    }
 }
 
 mod video_tests {

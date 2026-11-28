@@ -18,11 +18,11 @@
 
 ## 3. アプリ境界と最小限の内部整理
 
-- [ ] 3.1 `app::run()` の download phase で `?` による早期 return をやめ、成否にかかわらず `drop(tx)` と `ui_task.await` を通す。verify: `app.rs` に download phase の早期 return が残っていないことと `cargo test` が pass すること
-- [ ] 3.2 `startup::run()` / `app::run()` / `orchestrate_with()` の未使用 `Vec<String>` 戻り値を削除し、`close-bootstrap-test-gaps` の一致テストを公開済み `ResultRow` 列の検証へ更新する。verify: `cargo test` が 76 unit + 2 integration で pass すること
-- [ ] 3.3 `Args::parse_from(iter)` を追加して argv を注入可能にし、URL 解釈は追加しない。verify: 余分な引数を拒否する既存 test が pass し、注入した argv で `parse_from` が同じ検証を行う unit test が pass すること
-- [ ] 3.4 async タスク内の同期 fs（`workspace::save` など）を `spawn_blocking` 側へ寄せる。verify: `cargo test` が pass し、UI ループの tick を止めない境界であることをコード確認すること
-- [ ] 3.5 S3 ゲートを実行し、結果を task 行へ追記する。verify: 6561 パターンのイベント列オラクルが pass し、二重 emit を一時的に注入するとオラクルが失敗すること（変異確認）を確認すること
+- [x] 3.1 `app::run()` の download phase で `?` による早期 return をやめ、成否にかかわらず `drop(tx)` と `ui_task.await` を通す。verify: `app.rs` に download phase の早期 return が残っていないことと `cargo test` が pass すること
+- [x] 3.2 `startup::run()` / `app::run()` / `orchestrate_with()` の未使用 `Vec<String>` 戻り値を削除し、`close-bootstrap-test-gaps` の一致テストを公開済み `ResultRow` 列の検証へ更新する。verify: `cargo test` が 76 unit + 2 integration で pass すること
+- [x] 3.3 `Args::parse_from(iter)` を追加して argv を注入可能にし、URL 解釈は追加しない。verify: 余分な引数を拒否する既存 test が pass し、注入した argv で `parse_from` が同じ検証を行う unit test が pass すること
+- [x] 3.4 async タスク内の同期 fs（`workspace::save` など）を `spawn_blocking` 側へ寄せる。verify: `cargo test` が pass し、UI ループの tick を止めない境界であることをコード確認すること
+- [x] 3.5 S3 ゲートを実行し、結果を task 行へ追記する。verify: 6561 パターンのイベント列オラクルが pass し、二重 emit を一時的に注入するとオラクルが失敗すること（変異確認）を確認すること — PASS（85+2 / fmt 0 / warning 0 / 6561 pass / 変異で FAILED を確認し復元）
 
 ## 4. 最終受入
 

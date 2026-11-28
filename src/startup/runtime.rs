@@ -146,5 +146,5 @@ pub async fn install_staged(
             state::mark_updated(state, component, version, now);
         }
     }
-    workspace::save(&workspace.state_path, state)
+    workspace::save_async(&workspace.state_path, state).await
 }

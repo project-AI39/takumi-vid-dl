@@ -106,5 +106,5 @@ pub async fn install_ytdlp(
         .context("yt-dlp install task failed")??;
 
     state::mark_updated(state, Component::Ytdlp, tag, now);
-    workspace::save(&workspace.state_path, state)
+    workspace::save_async(&workspace.state_path, state).await
 }

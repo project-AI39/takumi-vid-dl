@@ -40,6 +40,15 @@ pub fn save(path: &Path, state: &State) -> Result<()> {
     Ok(())
 }
 
+/// async タスクから state を保存する。同期 fs を描画スレッドから追い出す。
+pub async fn save_async(path: &Path, state: &State) -> Result<()> {
+    let path = path.to_path_buf();
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || save(&path, &state))
+        .await
+        .context("state save task failed")?
+}
+
 pub const RUNTIME_TAG: &str = "runtime-v1.0.0";
 pub const RUNTIME_SUMS: &str = "runtime-v1.0.0-SHA256SUMS";
 pub const RUNTIME_MANIFEST: &str = "runtime-v1.0.0-manifest.json";

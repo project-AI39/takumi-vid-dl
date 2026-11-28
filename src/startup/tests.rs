@@ -355,7 +355,7 @@ async fn run_script(
     script: [ScriptOutcome; 8],
     workspace: &Workspace,
     state: &State,
-) -> (ProgressState, Vec<Stage>, Result<Vec<String>>) {
+) -> (ProgressState, Vec<Stage>, Result<()>) {
     run_script_with_setup(client, script, workspace, state, ()).await
 }
 
@@ -365,7 +365,7 @@ async fn run_script_with_setup<S>(
     workspace: &Workspace,
     state: &State,
     setup: S,
-) -> (ProgressState, Vec<Stage>, Result<Vec<String>>)
+) -> (ProgressState, Vec<Stage>, Result<()>)
 where
     S: SetupContext,
 {
@@ -402,18 +402,10 @@ where
         &final_state,
         &context,
     );
-    if let Ok(lines) = &result {
-        let published: Vec<String> = final_state
-            .result
-            .as_ref()
-            .expect("successful run must publish a result")
-            .rows
-            .iter()
-            .map(ResultRow::cli_line)
-            .collect();
-        assert_eq!(
-            &published, lines,
-            "returned lines must match published result"
+    if result.is_ok() {
+        assert!(
+            final_state.result.as_ref().unwrap().rows.len() >= 2,
+            "successful run must publish result rows"
         );
     }
     (final_state, runner.calls.into_inner(), result)

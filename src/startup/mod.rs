@@ -24,7 +24,7 @@ pub async fn run(
     workspace: Workspace,
     state: State,
     client: reqwest::Client,
-) -> Result<Vec<String>> {
+) -> Result<()> {
     orchestrate_with(sink, workspace, state, client, &BootstrapRunner).await
 }
 
@@ -63,7 +63,7 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
     state: State,
     client: reqwest::Client,
     runner: &R,
-) -> Result<Vec<String>> {
+) -> Result<()> {
     let started = Instant::now();
     let now = OffsetDateTime::now_utc();
     let plan = BootstrapPlan::compute(&state, now);
@@ -77,8 +77,7 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
             rows: result_rows(ctx),
             elapsed: started.elapsed(),
         })
-        .await?;
-        Ok(result_rows(&ctx))
+        .await
     }
     .await;
 
@@ -86,8 +85,8 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
     cleanup(&ctx).await;
 
     match &outcome {
-        Ok(rows) => {
-            for row in rows.clone() {
+        Ok(()) => {
+            for row in result_rows(&ctx) {
                 sink.emit(ProgressEvent::ResultRow { row });
             }
             sink.emit(ProgressEvent::PhaseCompleted {
@@ -100,7 +99,7 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
         }
         Err(_) => {} // run_phase が失敗状態と部分 Result を公開済み
     }
-    outcome.map(|rows| rows.iter().map(ResultRow::cli_line).collect())
+    outcome
 }
 fn result_rows(ctx: &BootstrapContext) -> Vec<ResultRow> {
     let mut rows = vec![
