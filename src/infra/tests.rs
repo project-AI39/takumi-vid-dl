@@ -360,8 +360,19 @@ mod workspace_tests {
 mod process_tests {
 
     use super::*;
-    use crate::infra::process::{split_lines, yt_dlp_path_env_from};
+    use crate::core::output::LineSink;
+    use crate::infra::process::{emit_lines, split_lines, yt_dlp_path_env_from};
     use std::ffi::OsStr;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct RecordingLines(Mutex<Vec<(String, bool)>>);
+
+    impl LineSink for RecordingLines {
+        fn line(&self, text: &str, stderr: bool) {
+            self.0.lock().unwrap().push((text.to_string(), stderr));
+        }
+    }
 
     #[test]
     fn path_env_puts_ffmpeg_first_and_keeps_existing() {
@@ -383,5 +394,31 @@ mod process_tests {
         assert_eq!(pending, "par");
         assert_eq!(split_lines("\ntial\r\nend", &mut pending), ["par", "tial"]);
         assert_eq!(pending, "end");
+    }
+
+    #[tokio::test]
+    async fn emit_lines_records_normalized_lines_with_stream() {
+        let sink = RecordingLines::default();
+        let stdout = b"a\rb\r\nc\nd";
+        let stderr = b"e\r";
+
+        emit_lines(&stdout[..], &sink, false).await.unwrap();
+        emit_lines(&stderr[..], &sink, true).await.unwrap();
+
+        let lines = sink.0.lock().unwrap();
+        assert_eq!(
+            *lines,
+            vec![
+                ("a".to_string(), false),
+                ("b".to_string(), false),
+                ("c".to_string(), false),
+                ("d".to_string(), false),
+                ("e".to_string(), true),
+            ]
+        );
+        for (text, _) in lines.iter() {
+            assert!(!text.contains('\r'));
+            assert!(!text.contains('\u{1b}'));
+        }
     }
 }

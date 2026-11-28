@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use anyhow::{ensure, Result};
 use time::OffsetDateTime;
 
-use crate::cli;
+use crate::core::output::LineSink;
 use crate::core::progress::{EventSink, Outcome, Phase, ResultData, StepRef};
 use crate::infra::process;
 use crate::infra::workspace::Workspace;
@@ -41,13 +41,22 @@ pub struct DownloadContext {
     pub path_env: Option<OsString>,
 }
 
+/// yt-dlp へ渡す argv を組み立てる。ユーザー引数は順序・内容を変えず、
+/// URL は yt-dlp の慣例に合わせて末尾へ置く。
+pub fn ytdlp_argv(url: &str, ytdlp_args: &[String]) -> Vec<String> {
+    let mut argv = ytdlp_args.to_vec();
+    argv.push(url.to_string());
+    argv
+}
+
 pub struct DownloadRunner {
     pub workspace: Workspace,
+    pub lines: Box<dyn LineSink>,
 }
 
 impl DownloadRunner {
-    pub fn new(workspace: Workspace) -> Self {
-        Self { workspace }
+    pub fn new(workspace: Workspace, lines: Box<dyn LineSink>) -> Self {
+        Self { workspace, lines }
     }
 }
 
@@ -88,7 +97,7 @@ impl PhaseRunner for DownloadRunner {
                         "yt-dlp が配置されていません: {}",
                         path.display()
                     );
-                    ctx.argv = cli::ytdlp_argv(url, &ctx.request.ytdlp_args);
+                    ctx.argv = ytdlp_argv(url, &ctx.request.ytdlp_args);
                     ctx.path_env = Some(process::yt_dlp_path_env(&self.workspace.paths)?);
                     ctx.ytdlp_path = Some(path);
                     Ok(Outcome::Done)
@@ -102,7 +111,8 @@ impl PhaseRunner for DownloadRunner {
                         .path_env
                         .as_deref()
                         .ok_or_else(|| anyhow::anyhow!("PATH が未確定です"))?;
-                    let status = process::run_ytdlp(&path, &ctx.argv, path_env).await?;
+                    let status =
+                        process::run_ytdlp(&path, &ctx.argv, path_env, self.lines.as_ref()).await?;
                     ensure!(status.success(), "yt-dlp が失敗しました: {status}");
                     Ok(Outcome::Done)
                 }

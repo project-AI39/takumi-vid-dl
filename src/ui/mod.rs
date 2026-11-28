@@ -4,9 +4,23 @@ use std::time::Duration;
 use anyhow::Result;
 use tokio::sync::watch;
 
+use crate::core::output::LineSink;
 use crate::core::progress::{ProgressState, Stage, StageStatus};
 pub mod render;
 pub use render::*;
+
+/// yt-dlp の行を端末へ出す本番実装。
+pub struct TerminalLines;
+
+impl LineSink for TerminalLines {
+    fn line(&self, text: &str, stderr: bool) {
+        if stderr {
+            eprintln!("{text}");
+        } else {
+            println!("{text}");
+        }
+    }
+}
 
 pub struct PanelWriter<W: Write> {
     writer: W,

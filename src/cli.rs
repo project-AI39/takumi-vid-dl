@@ -46,13 +46,5 @@ impl Args {
     }
 }
 
-/// yt-dlp へ渡す argv を組み立てる。ユーザー引数は順序・内容を変えず、
-/// URL は yt-dlp の慣例に合わせて末尾へ置く。
-pub fn ytdlp_argv(url: &str, ytdlp_args: &[String]) -> Vec<String> {
-    let mut argv = ytdlp_args.to_vec();
-    argv.push(url.to_string());
-    argv
-}
-
 #[cfg(test)]
 mod tests;

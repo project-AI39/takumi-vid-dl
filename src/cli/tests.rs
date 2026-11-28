@@ -44,16 +44,6 @@ mod cli_tests {
     fn parse_from_rejects_args_without_separator() {
         assert!(Args::parse_from(["https://example.test/v".to_string(), "-o".into()]).is_err());
     }
-
-    #[test]
-    fn ytdlp_argv_keeps_user_args_and_appends_url() {
-        let args = ["--no-playlist".to_string(), "".to_string()];
-        assert_eq!(
-            ytdlp_argv("https://example.test/v", &args),
-            ["--no-playlist", "", "https://example.test/v"]
-        );
-        assert_eq!(ytdlp_argv("url", &[]), ["url"]);
-    }
 }
 
 mod video_tests {
@@ -127,6 +117,16 @@ mod video_tests {
 
     fn shapes(sink: &RecordingSink) -> Vec<EventShape> {
         sink.0.borrow().iter().map(ProgressEvent::shape).collect()
+    }
+
+    #[test]
+    fn ytdlp_argv_keeps_user_args_and_appends_url() {
+        let args = ["--no-playlist".to_string(), "".to_string()];
+        assert_eq!(
+            ytdlp_argv("https://example.test/v", &args),
+            ["--no-playlist", "", "https://example.test/v"]
+        );
+        assert_eq!(ytdlp_argv("url", &[]), ["url"]);
     }
 
     #[test]

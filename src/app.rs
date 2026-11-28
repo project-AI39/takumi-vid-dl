@@ -45,7 +45,7 @@ pub async fn run() -> Result<()> {
         };
         if let Err(error) = phase::run_phase(
             &mut ctx,
-            &video::DownloadRunner::new(download_workspace),
+            &video::DownloadRunner::new(download_workspace, Box::new(ui::TerminalLines)),
             &NoopSink,
             OffsetDateTime::now_utc(),
             |_| ResultData::default(),

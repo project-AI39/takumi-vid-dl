@@ -1,5 +1,6 @@
 pub mod events;
 pub mod layout;
+pub mod output;
 pub mod progress;
 pub mod result;
 pub mod state;

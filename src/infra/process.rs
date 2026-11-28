@@ -7,6 +7,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
 use crate::core::layout::{Platform, RuntimePaths};
+use crate::core::output::LineSink;
 use crate::core::versions::{process_output, tool_paths, Tool, VersionLine};
 
 async fn run_version(tool: Tool, path: &Path) -> Result<String> {
@@ -58,7 +59,12 @@ pub fn split_lines(text: &str, pending: &mut String) -> Vec<String> {
     lines
 }
 
-async fn emit_lines<R: AsyncRead + Unpin>(mut reader: R, stderr: bool) -> Result<()> {
+/// 読み取ったチャンクを行へ分割し、sink へ渡す。端末への書き込みは行わない。
+pub async fn emit_lines<R: AsyncRead + Unpin>(
+    mut reader: R,
+    sink: &dyn LineSink,
+    stderr: bool,
+) -> Result<()> {
     let mut buffer = [0u8; 8192];
     let mut pending = String::new();
     loop {
@@ -71,29 +77,21 @@ async fn emit_lines<R: AsyncRead + Unpin>(mut reader: R, stderr: bool) -> Result
         }
         let text = String::from_utf8_lossy(&buffer[..count]);
         for line in split_lines(&text, &mut pending) {
-            if stderr {
-                eprintln!("{line}");
-            } else {
-                println!("{line}");
-            }
+            sink.line(&line, stderr);
         }
     }
     if !pending.is_empty() {
-        let line = std::mem::take(&mut pending);
-        if stderr {
-            eprintln!("{line}");
-        } else {
-            println!("{line}");
-        }
+        sink.line(&pending, stderr);
     }
     Ok(())
 }
 
-/// 配置済み yt-dlp をシェルなしで起動し、出力を通常の行として流す。
+/// 配置済み yt-dlp をシェルなしで起動し、出力を sink へ行として流す。
 pub async fn run_ytdlp(
     path: &Path,
     argv: &[String],
     path_env: &OsStr,
+    sink: &dyn LineSink,
 ) -> Result<std::process::ExitStatus> {
     let mut child = Command::new(path)
         .args(argv)
@@ -104,10 +102,11 @@ pub async fn run_ytdlp(
         .with_context(|| format!("cannot start {}", path.display()))?;
     let stdout = child.stdout.take().expect("stdout must be piped");
     let stderr = child.stderr.take().expect("stderr must be piped");
-    let out_task = tokio::spawn(emit_lines(stdout, false));
-    let err_task = tokio::spawn(emit_lines(stderr, true));
-    let status = child.wait().await.context("cannot wait for yt-dlp")?;
-    out_task.await.context("stdout task failed")??;
-    err_task.await.context("stderr task failed")??;
-    Ok(status)
+    let (out, err) = tokio::join!(
+        emit_lines(stdout, sink, false),
+        emit_lines(stderr, sink, true)
+    );
+    out?;
+    err?;
+    child.wait().await.context("cannot wait for yt-dlp")
 }
