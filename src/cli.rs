@@ -23,12 +23,4 @@ impl Args {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn args_type_exists_without_input_interpretation() {
-        let args = Args::default();
-        let _ = args;
-    }
-}
+mod tests;

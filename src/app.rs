@@ -7,11 +7,11 @@ use crate::core::layout;
 use crate::core::progress::{ProgressState, ResultData};
 use crate::startup;
 
-use crate::download;
 use crate::infra::http;
 use crate::infra::workspace;
 use crate::phase;
 use crate::ui;
+use crate::video;
 
 /// フェーズ順とイベント channel / UI task の寿命を所有する。
 pub async fn run() -> Result<Vec<String>> {
@@ -31,15 +31,15 @@ pub async fn run() -> Result<Vec<String>> {
     let lines = startup::run(&tx, workspace, state, http::client()).await;
 
     if lines.is_ok() && args.has_url() {
-        let mut ctx = download::DownloadContext {
-            request: download::DownloadRequest {
+        let mut ctx = video::DownloadContext {
+            request: video::DownloadRequest {
                 url: args.url.clone(),
                 ytdlp_args: args.ytdlp_args.clone(),
             },
         };
         phase::run_phase(
             &mut ctx,
-            &download::DownloadRunner,
+            &video::DownloadRunner,
             &tx,
             OffsetDateTime::now_utc(),
             |_| ResultData::default(),

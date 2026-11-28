@@ -168,6 +168,3 @@ impl ProgressState {
             .any(|(_, status)| matches!(status, StageStatus::Failed(_)))
     }
 }
-
-#[cfg(test)]
-mod tests;

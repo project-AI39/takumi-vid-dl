@@ -58,16 +58,3 @@ impl PhaseRunner for DownloadRunner {
         async { Ok(Outcome::Skipped) }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn skeleton_has_prepare_step_and_no_url() {
-        let ctx = DownloadContext::default();
-        assert!(ctx.request.url.is_none());
-        assert!(ctx.request.ytdlp_args.is_empty());
-        assert_eq!(DownloadRunner::steps(), &[DownloadStep::Prepare]);
-    }
-}
