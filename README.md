@@ -60,6 +60,20 @@ takumi-vid-dl --encoding cp932 <URL>
 
 検出はコマンドライン引数のみを対象とします。`yt-dlp.conf` などの設定ファイル内にある指定は走査しないため、自動追加を止めたい場合はコマンドライン側で指定してください。
 
+### ダウンロード時の表示
+
+bootstrap の `Summary` の後ろに、次の3セクションをこの順で表示します。
+
+| セクション | 内容 |
+|---|---|
+| `Command` | 実際に起動する yt-dlp の実行ファイルと全引数。内部で追加した既定値も含めて折り返し全文表示します |
+| `Download` | yt-dlp の行を解析せず、届き次第そのまま書き足します。全ログはメモリに保持しません |
+| `Result` | `正常` / `問題あり（stderr N行）` / `エラー（exit code N）` |
+
+`Command` では `-u` / `-p` / `--username` / `--password` / `--video-password` / `--ap-username` / `--ap-password` と、それらの `=` 付き・短縮連結形（`-u=VALUE` / `-pVALUE` など）の値だけを `PRIVATE` に置き換えます。実際に yt-dlp へ渡す引数は変更されません。シェルに入力した時点のエコーは隠せないので、秘密はコマンドライン引数に書かないでください。`--headers` / `--add-headers` は yt-dlp に合わせて全文表示されます。
+
+yt-dlp が `WARNING` だけを出して exit 0 の場合、CLI の終了コードは 0 のままです。`Result` には「問題あり」と表示されます。yt-dlp が非ゼロで終了した場合だけ、CLI も非ゼロで終了します。
+
 ## 配置先
 
 | 用途 | パス |
@@ -70,8 +84,8 @@ takumi-vid-dl --encoding cp932 <URL>
 
 ## 終了コード
 
-- `0`: bootstrap またはダウンロードが成功
-- 非ゼロ: 失敗。理由が標準エラー出力に表示されます
+- `0`: bootstrap 成功、または yt-dlp が `WARNING` のみで成功
+- 非ゼロ: bootstrap 失敗、または yt-dlp が非ゼロで終了。`Result` に理由が表示されます
 
 ## 開発
 
