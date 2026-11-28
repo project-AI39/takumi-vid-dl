@@ -22,6 +22,6 @@
 
 ## 4. capability spec と README
 
-- [ ] 4.1 新 capability spec の delta が strict validate を通り、ADDED requirement 4件すべてに WHEN / THEN シナリオがあることを確認する。verify: `openspec validate video-download --strict` が pass すること
-- [ ] 4.2 `README.md` を追加し、引数なし起動と `<URL> -- <yt-dlp argv...>` の使い方、配置先、終了コードを記載する。verify: README のコマンド例が実装と一致することを確認すること
-- [ ] 4.3 最終ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` / `cargo build` / `cargo test` / 非TTY の ANSI・bareCR なし / 引数なし起動の比較行一致 / `openspec validate --all --strict` pass（4 spec + 1 change）
+- [x] 4.1 新 capability spec の delta が strict validate を通り、ADDED requirement 4件すべてに WHEN / THEN シナリオがあることを確認する。verify: `openspec validate video-download --strict` が pass すること — PASS（valid / 4 requirements / 11 scenarios / WHEN 11 / THEN 11）
+- [x] 4.2 `README.md` を追加し、引数なし起動と `<URL> -- <yt-dlp argv...>` の使い方、配置先、終了コードを記載する。verify: README のコマンド例が実装と一致することを確認すること — PASS（`Args::parse_from` の区切りと README の例が一致）
+- [x] 4.3 最終ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` / `cargo build` / `cargo test` / 非TTY の ANSI・bareCR なし / 引数なし起動の比較行一致 / `openspec validate --all --strict` pass（4 spec + 1 change） — PASS（93+2 / fmt 0 / warning 0 / ANSI・bareCR なし / 比較行一致 / validate 5件 / S3 で TTY 確認済み）
