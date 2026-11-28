@@ -14,4 +14,4 @@
 ## 2. 構成監査と最終受入
 
 - [x] 2.1 `src/` 配下に `mod.rs` と `#[path]` が0件であること、モジュール root が `lib.rs` の宣言と一致し、video のテストが `video/tests.rs` にあり、`tests/` にファイルが無いことを確認する。verify: `Get-ChildItem` と `Select-String` で0件を確認し、`lib.rs` の8モジュールがすべて解決されること
-- [ ] 2.2 全ゲートを通し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 94件 pass / 6561 pass / 非TTY の ANSI・bareCR なし / 引数なし起動の比較行一致 / 実 TTY の表示がユーザー確認で従来どおり / `openspec validate --all --strict` pass（5 spec + 1 change）
+- [x] 2.2 全ゲートを通し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 94件 pass / 6561 pass / 非TTY の ANSI・bareCR なし / 引数なし起動の比較行一致 / 実 TTY の表示がユーザー確認で従来どおり / `openspec validate --all --strict` pass（5 spec + 1 change） — PASS（unit 94 / integration 0 / fmt 0 / warning 0 / 6561 pass / ANSI・bareCR なし / 比較行一致 / TTY ユーザー確認 / validate 6件 / mod.rs 0 / #[path] 0）
