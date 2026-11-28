@@ -1,7 +1,10 @@
 use anyhow::{anyhow, Result};
 use std::cell::RefCell;
+use std::ffi::OsString;
 use std::future::Future;
+use std::path::Path;
 
+use crate::core::layout::RuntimePaths;
 use crate::core::progress::{
     Completion, EventShape, EventSink, Outcome, Phase, ProgressEvent, ResultData, StepRef,
 };
@@ -66,14 +69,103 @@ fn shapes(sink: &RecordingSink) -> Vec<EventShape> {
     sink.0.borrow().iter().map(ProgressEvent::shape).collect()
 }
 
+fn test_paths() -> RuntimePaths {
+    RuntimePaths::new(Path::new("root"))
+}
+
+fn os(argv: &[&str]) -> Vec<OsString> {
+    argv.iter().map(OsString::from).collect()
+}
+
+fn request(argv: &[&str], js: bool, ffmpeg: bool) -> DownloadRequest {
+    DownloadRequest {
+        argv: os(argv),
+        wants_js_default: js,
+        wants_ffmpeg_default: ffmpeg,
+    }
+}
+
+fn js_default(paths: &RuntimePaths) -> Vec<OsString> {
+    let mut runtime = OsString::from("node:");
+    runtime.push(paths.node_dir.as_os_str());
+    vec![OsString::from("--js-runtimes"), runtime]
+}
+
+fn ffmpeg_default(paths: &RuntimePaths) -> Vec<OsString> {
+    vec![
+        OsString::from("--ffmpeg-location"),
+        paths.ffmpeg_dir.clone().into_os_string(),
+    ]
+}
+
 #[test]
-fn ytdlp_argv_keeps_user_args_and_appends_url() {
-    let args = ["--no-playlist".to_string(), "".to_string()];
-    assert_eq!(
-        ytdlp_argv("https://example.test/v", &args),
-        ["--no-playlist", "", "https://example.test/v"]
+fn ytdlp_argv_adds_both_runtime_defaults() {
+    let paths = test_paths();
+    let req = request(&["--no-playlist", "https://example.test/v"], true, true);
+    let mut expected = js_default(&paths);
+    expected.extend(ffmpeg_default(&paths));
+    expected.extend(os(&["--no-playlist", "https://example.test/v"]));
+    assert_eq!(ytdlp_argv(&req, &paths), expected);
+}
+
+#[test]
+fn ytdlp_argv_omits_js_default_when_user_specifies() {
+    let paths = test_paths();
+    let req = request(
+        &["--js-runtimes", "bun", "https://example.test/v"],
+        false,
+        true,
     );
-    assert_eq!(ytdlp_argv("url", &[]), ["url"]);
+    let mut expected = ffmpeg_default(&paths);
+    expected.extend(os(&["--js-runtimes", "bun", "https://example.test/v"]));
+    assert_eq!(ytdlp_argv(&req, &paths), expected);
+}
+
+#[test]
+fn ytdlp_argv_omits_ffmpeg_default_when_user_specifies() {
+    let paths = test_paths();
+    let req = request(
+        &["--ffmpeg-location", "/opt/ffmpeg", "https://example.test/v"],
+        true,
+        false,
+    );
+    let mut expected = js_default(&paths);
+    expected.extend(os(&[
+        "--ffmpeg-location",
+        "/opt/ffmpeg",
+        "https://example.test/v",
+    ]));
+    assert_eq!(ytdlp_argv(&req, &paths), expected);
+}
+
+#[test]
+fn ytdlp_argv_omits_ffmpeg_default_for_inline_form() {
+    let paths = test_paths();
+    let req = request(
+        &["--ffmpeg-location=/opt/ffmpeg", "https://example.test/v"],
+        true,
+        false,
+    );
+    let mut expected = js_default(&paths);
+    expected.extend(os(&[
+        "--ffmpeg-location=/opt/ffmpeg",
+        "https://example.test/v",
+    ]));
+    assert_eq!(ytdlp_argv(&req, &paths), expected);
+}
+
+#[test]
+fn ytdlp_argv_keeps_separator_and_later_tokens() {
+    let paths = test_paths();
+    let req = request(
+        &["https://example.test/v", "--", "--js-runtimes"],
+        true,
+        true,
+    );
+    let mut expected = js_default(&paths);
+    expected.extend(ffmpeg_default(&paths));
+    expected.extend(os(&["https://example.test/v", "--", "--js-runtimes"]));
+    assert_eq!(ytdlp_argv(&req, &paths), expected);
 }
 
 #[test]

@@ -4,17 +4,29 @@ use std::path::PathBuf;
 
 use anyhow::{ensure, Result};
 
+use crate::core::layout::RuntimePaths;
 use crate::core::output::LineSink;
 use crate::core::progress::{Outcome, Phase, StepRef};
 use crate::infra::process;
 use crate::infra::workspace::Workspace;
 use crate::phase::PhaseRunner;
 
-/// URL と yt-dlp 引数を保持する入力。
-#[derive(Clone, Debug, Default)]
+/// yt-dlp へ渡す argv と、ランタイム既定値の要否を保持する入力。
+#[derive(Clone, Debug)]
 pub struct DownloadRequest {
-    pub url: Option<String>,
-    pub ytdlp_args: Vec<String>,
+    pub argv: Vec<OsString>,
+    pub wants_js_default: bool,
+    pub wants_ffmpeg_default: bool,
+}
+
+impl Default for DownloadRequest {
+    fn default() -> Self {
+        Self {
+            argv: Vec::new(),
+            wants_js_default: true,
+            wants_ffmpeg_default: true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,8 +38,8 @@ pub enum DownloadStep {
 impl DownloadStep {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Prepare => "prepare",
-            Self::Execute => "execute",
+            DownloadStep::Prepare => "prepare",
+            DownloadStep::Execute => "execute",
         }
     }
 }
@@ -35,7 +47,7 @@ impl DownloadStep {
 /// Prepare が確定させた実行情報。3つが同時に揃うことを型で保証する。
 #[derive(Clone, Debug)]
 pub struct Prepared {
-    pub argv: Vec<String>,
+    pub argv: Vec<OsString>,
     pub path: PathBuf,
     pub path_env: OsString,
 }
@@ -47,10 +59,20 @@ pub struct DownloadContext {
 }
 
 /// yt-dlp へ渡す argv を組み立てる。ユーザー引数は順序・内容を変えず、
-/// URL は yt-dlp の慣例に合わせて末尾へ置く。
-pub fn ytdlp_argv(url: &str, ytdlp_args: &[String]) -> Vec<String> {
-    let mut argv = ytdlp_args.to_vec();
-    argv.push(url.to_string());
+/// ランタイム既定値は前方にだけ追加する。
+pub fn ytdlp_argv(request: &DownloadRequest, paths: &RuntimePaths) -> Vec<OsString> {
+    let mut argv = Vec::new();
+    if request.wants_js_default {
+        argv.push(OsString::from("--js-runtimes"));
+        let mut runtime = OsString::from("node:");
+        runtime.push(paths.node_dir.as_os_str());
+        argv.push(runtime);
+    }
+    if request.wants_ffmpeg_default {
+        argv.push(OsString::from("--ffmpeg-location"));
+        argv.push(paths.ffmpeg_dir.clone().into_os_string());
+    }
+    argv.extend(request.argv.iter().cloned());
     argv
 }
 
@@ -87,20 +109,15 @@ impl PhaseRunner for DownloadRunner {
         async move {
             match step {
                 DownloadStep::Prepare => {
-                    let url = ctx
-                        .request
-                        .url
-                        .as_deref()
-                        .ok_or_else(|| anyhow::anyhow!("URL が指定されていません"))?;
-                    ensure!(!url.is_empty(), "URL が空です");
                     let path = self.workspace.paths.ytdlp_exe(self.workspace.platform);
                     ensure!(
                         path.is_file(),
                         "yt-dlp が配置されていません: {}",
                         path.display()
                     );
+                    let argv = ytdlp_argv(&ctx.request, &self.workspace.paths);
                     ctx.prepared = Some(Prepared {
-                        argv: ytdlp_argv(url, &ctx.request.ytdlp_args),
+                        argv,
                         path_env: process::yt_dlp_path_env(&self.workspace.paths)?,
                         path,
                     });

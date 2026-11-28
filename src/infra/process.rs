@@ -89,7 +89,7 @@ pub async fn emit_lines<R: AsyncRead + Unpin>(
 /// 配置済み yt-dlp をシェルなしで起動し、出力を sink へ行として流す。
 pub async fn run_ytdlp(
     path: &Path,
-    argv: &[String],
+    argv: &[OsString],
     path_env: &OsStr,
     sink: &dyn LineSink,
 ) -> Result<std::process::ExitStatus> {

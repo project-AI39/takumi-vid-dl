@@ -1,47 +1,86 @@
 mod cli_tests {
+    use std::ffi::OsString;
+
     use crate::cli::*;
 
     #[test]
-    fn args_type_exists_without_input_interpretation() {
-        let args = Args::default();
-        let _ = args;
-    }
-
-    #[test]
     fn parse_from_accepts_no_arguments() {
-        let args = Args::parse_from(Vec::<String>::new()).unwrap();
-        assert!(!args.has_url());
-        assert!(args.ytdlp_args.is_empty());
+        let args = Args::parse_from(Vec::<OsString>::new());
+        assert!(args.argv.is_empty());
+        assert!(args.wants_js_default);
+        assert!(args.wants_ffmpeg_default);
     }
 
     #[test]
-    fn parse_from_url_only() {
-        let args = Args::parse_from(["https://example.test/v".to_string()]).unwrap();
-        assert_eq!(args.url.as_deref(), Some("https://example.test/v"));
-        assert!(args.ytdlp_args.is_empty());
+    fn parse_from_keeps_argv_verbatim() {
+        let argv: Vec<OsString> = [
+            "--no-playlist",
+            "-o",
+            "out.mp4",
+            "--",
+            "https://example.test/v",
+        ]
+        .iter()
+        .map(OsString::from)
+        .collect();
+        let args = Args::parse_from(argv.clone());
+        assert_eq!(args.argv, argv);
+        assert!(args.wants_js_default);
+        assert!(args.wants_ffmpeg_default);
     }
 
     #[test]
-    fn parse_from_separates_ytdlp_args() {
+    fn parse_from_detects_js_runtime_specs() {
+        for spec in ["--js-runtimes", "--js-runtimes=bun", "--no-js-runtimes"] {
+            let args = Args::parse_from([spec, "https://example.test/v"]);
+            assert!(!args.wants_js_default, "{spec}");
+            assert!(args.wants_ffmpeg_default, "{spec}");
+            assert_eq!(args.argv[0], OsString::from(spec));
+        }
+    }
+
+    #[test]
+    fn parse_from_detects_ffmpeg_location_specs() {
+        for spec in ["--ffmpeg-location", "--ffmpeg-location=/opt/ffmpeg"] {
+            let args = Args::parse_from([spec, "https://example.test/v"]);
+            assert!(!args.wants_ffmpeg_default, "{spec}");
+            assert!(args.wants_js_default, "{spec}");
+            assert_eq!(args.argv[0], OsString::from(spec));
+        }
+    }
+
+    #[test]
+    fn parse_from_stops_scan_at_separator() {
         let args = Args::parse_from([
-            "https://example.test/v".to_string(),
-            "--".to_string(),
-            "--no-playlist".to_string(),
-            "-o".to_string(),
-            "out.mp4".to_string(),
-        ])
-        .unwrap();
-        assert_eq!(args.ytdlp_args, ["--no-playlist", "-o", "out.mp4"]);
+            "https://example.test/v",
+            "--",
+            "--js-runtimes",
+            "--ffmpeg-location",
+        ]);
+        assert!(args.wants_js_default);
+        assert!(args.wants_ffmpeg_default);
+        assert_eq!(args.argv.len(), 4);
     }
 
     #[test]
-    fn parse_from_rejects_missing_url() {
-        assert!(Args::parse_from(["--".to_string()]).is_err());
-        assert!(Args::parse_from(["".to_string()]).is_err());
-    }
-
-    #[test]
-    fn parse_from_rejects_args_without_separator() {
-        assert!(Args::parse_from(["https://example.test/v".to_string(), "-o".into()]).is_err());
+    fn parse_from_preserves_invalid_unicode() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let bad = OsString::from_vec(vec![b'-', b'o', b' ', 0xff]);
+            let args = Args::parse_from([bad.clone()]);
+            assert_eq!(args.argv, vec![bad]);
+            assert!(args.wants_js_default);
+            assert!(args.wants_ffmpeg_default);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            let bad = OsString::from_wide(&[0xd800]);
+            let args = Args::parse_from([bad.clone()]);
+            assert_eq!(args.argv, vec![bad]);
+            assert!(args.wants_js_default);
+            assert!(args.wants_ffmpeg_default);
+        }
     }
 }

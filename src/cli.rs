@@ -1,48 +1,59 @@
-use anyhow::{ensure, Result};
+use std::ffi::{OsStr, OsString};
 
-/// URL と yt-dlp 引数を保持する入力境界。引数なしは bootstrap のみを意味する。
-#[derive(Clone, Debug, Default)]
+/// 入力境界。引数なしは bootstrap のみを意味する。
+#[derive(Clone, Debug)]
 pub struct Args {
-    pub url: Option<String>,
-    pub ytdlp_args: Vec<String>,
+    pub argv: Vec<OsString>,
+    pub wants_js_default: bool,
+    pub wants_ffmpeg_default: bool,
+}
+
+impl Default for Args {
+    fn default() -> Self {
+        Self {
+            argv: Vec::new(),
+            wants_js_default: true,
+            wants_ffmpeg_default: true,
+        }
+    }
 }
 
 impl Args {
-    pub fn parse() -> Result<Self> {
-        Self::parse_from(std::env::args().skip(1))
+    pub fn parse() -> Self {
+        Self::parse_from(std::env::args_os().skip(1))
     }
 
-    /// argv を注入して解釈する。最初の引数が URL、`--` 以降が yt-dlp 引数。
-    pub fn parse_from<I, T>(args: I) -> Result<Self>
+    /// OS が渡した argv を解釈せず保持し、ランタイム既定値の要否だけを走査する。
+    pub fn parse_from<I, T>(args: I) -> Self
     where
         I: IntoIterator<Item = T>,
-        T: Into<String>,
+        T: Into<OsString>,
     {
-        let mut argv = args.into_iter().map(Into::into);
-        let Some(url) = argv.next() else {
-            return Ok(Self::default());
-        };
-        ensure!(!url.is_empty(), "URL が空です");
-        ensure!(url != "--", "URL が指定されていません");
+        let argv: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let mut wants_js_default = true;
+        let mut wants_ffmpeg_default = true;
 
-        let rest: Vec<String> = argv.collect();
-        ensure!(
-            rest.is_empty() || rest[0] == "--",
-            "URL の後は -- で区切ってください"
-        );
-        let ytdlp_args = if rest.is_empty() {
-            Vec::new()
-        } else {
-            rest[1..].to_vec()
-        };
-        Ok(Self {
-            url: Some(url),
-            ytdlp_args,
-        })
-    }
+        for arg in &argv {
+            if arg.as_os_str() == OsStr::new("--") {
+                break;
+            }
+            let text = arg.to_string_lossy();
+            if text == "--js-runtimes"
+                || text.starts_with("--js-runtimes=")
+                || text == "--no-js-runtimes"
+            {
+                wants_js_default = false;
+            }
+            if text == "--ffmpeg-location" || text.starts_with("--ffmpeg-location=") {
+                wants_ffmpeg_default = false;
+            }
+        }
 
-    pub fn has_url(&self) -> bool {
-        self.url.is_some()
+        Self {
+            argv,
+            wants_js_default,
+            wants_ffmpeg_default,
+        }
     }
 }
 

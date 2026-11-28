@@ -14,7 +14,7 @@ use crate::video;
 
 /// フェーズ順とイベント channel / UI task の寿命を所有する。
 pub async fn run() -> Result<()> {
-    let args = cli::Args::parse()?;
+    let args = cli::Args::parse();
 
     let executable = std::env::current_exe().context("cannot determine executable path")?;
     let root = executable
@@ -34,26 +34,37 @@ pub async fn run() -> Result<()> {
     drop(tx);
     ui_task.await.context("ui task failed")??;
 
-    if outcome.is_ok() && args.has_url() {
-        let mut ctx = video::DownloadContext {
-            request: video::DownloadRequest {
-                url: args.url.clone(),
-                ytdlp_args: args.ytdlp_args.clone(),
-            },
-            ..Default::default()
-        };
-        if let Err(error) = phase::run_phase(
-            &mut ctx,
-            &video::DownloadRunner::new(download_workspace, Box::new(ui::TerminalLines)),
-            &NoopSink,
-            |_| ResultData::default(),
-        )
-        .await
-        {
-            outcome = Err(error);
+    if outcome.is_ok() {
+        if let Some(request) = download_request(args) {
+            let mut ctx = video::DownloadContext {
+                request,
+                ..Default::default()
+            };
+            if let Err(error) = phase::run_phase(
+                &mut ctx,
+                &video::DownloadRunner::new(download_workspace, Box::new(ui::TerminalLines)),
+                &NoopSink,
+                |_| ResultData::default(),
+            )
+            .await
+            {
+                outcome = Err(error);
+            }
         }
     }
     outcome
+}
+
+/// 引数なしは bootstrap のみを意味する。引数がある場合だけ download 要求を作る。
+fn download_request(args: cli::Args) -> Option<video::DownloadRequest> {
+    if args.argv.is_empty() {
+        return None;
+    }
+    Some(video::DownloadRequest {
+        argv: args.argv,
+        wants_js_default: args.wants_js_default,
+        wants_ffmpeg_default: args.wants_ffmpeg_default,
+    })
 }
 
 struct NoopSink;
@@ -61,3 +72,6 @@ struct NoopSink;
 impl EventSink for NoopSink {
     fn emit(&self, _event: ProgressEvent) {}
 }
+
+#[cfg(test)]
+mod tests;
