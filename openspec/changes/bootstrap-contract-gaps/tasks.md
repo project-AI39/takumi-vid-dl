@@ -11,10 +11,10 @@
 
 ## 2. state 確定の分離
 
-- [ ] 2.1 `RuntimeChecksum` で `changed` に含まれないコンポーネント（ローカルとリモートが同一版）に対して `mark_updated` と state 保存を行う。verify: 3コンポーネント全部が同一版のとき `last_updated_at` が進む unit test が pass すること
-- [ ] 2.2 `YtdlpDownload` で `installed == tag && binary.is_file()` のとき `ytdlp_current` を実際に消費して `mark_updated` と state 保存を行う。verify: 同一版確認で `last_updated_at` が進み、更新失敗時は据え置かれる unit test が pass すること
-- [ ] 2.3 `install_staged()` 内のローカル版再計算と `confirmed_latest` の重複判定を削除し、`BootstrapContext::local_tools()` と `changed` だけから確定する形へ集約する。verify: 混在変更（1つだけ新版）と全部同一版の双方で state が正しい unit test が pass すること
-- [ ] 2.4 S2 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` / `cargo build` / `cargo test` が PASS し、同一版・新版・失敗の3ケースがいずれも仕様どおりであること
+- [x] 2.1 `RuntimeChecksum` で `changed` に含まれないコンポーネント（ローカルとリモートが同一版）に対して `mark_updated` と state 保存を行う。verify: 3コンポーネント全部が同一版のとき `last_updated_at` が進む unit test が pass すること
+- [x] 2.2 `YtdlpDownload` で `installed == tag && binary.is_file()` のとき `ytdlp_current` を実際に消費して `mark_updated` と state 保存を行う。verify: 同一版確認で `last_updated_at` が進み、更新失敗時は据え置かれる unit test が pass すること
+- [x] 2.3 `install_staged()` 内のローカル版再計算と `confirmed_latest` の重複判定を削除し、`BootstrapContext::local_tools()` と `changed` だけから確定する形へ集約する。verify: 混在変更（1つだけ新版）と全部同一版の双方で state が正しい unit test が pass すること
+- [x] 2.4 S2 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` / `cargo build` / `cargo test` が PASS し、同一版・新版・失敗の3ケースがいずれも仕様どおりであること — PASS（83+2 / fmt 0 / warning 0 / 同一版・混在・yt-dlp の state 検証）
 
 ## 3. アプリ境界と最小限の内部整理
 

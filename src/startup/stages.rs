@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use anyhow::{anyhow, Result};
 use time::OffsetDateTime;
 
@@ -43,8 +45,13 @@ impl Stage {
                 };
                 let tools =
                     runtime::verify_runtime(manifest, sums, artifact, ctx.workspace.platform)?;
-                ctx.changed
-                    .extend(verify::compare_components(&ctx.local_tools(), &tools));
+                let changed: HashSet<Component> =
+                    verify::compare_components(&ctx.local_tools(), &tools)
+                        .into_iter()
+                        .collect();
+                ctx.changed.extend(changed.iter().copied());
+                runtime::finalize_unchanged(&mut ctx.state, &tools, &changed, now);
+                workspace::save(&ctx.workspace.state_path, &ctx.state)?;
                 ctx.remote_tools = Some(tools);
                 Ok(Outcome::Done)
             }
@@ -97,6 +104,10 @@ impl Stage {
                 let (tag, artifact) =
                     ytdlp::fetch_ytdlp(&ctx.workspace, &ctx.client, &installed).await?;
                 ctx.ytdlp_current = artifact.is_none();
+                if ctx.ytdlp_current {
+                    ytdlp::finalize_current(&mut ctx.state, &tag, now);
+                    workspace::save(&ctx.workspace.state_path, &ctx.state)?;
+                }
                 ctx.ytdlp_artifact = artifact;
                 ctx.ytdlp_tag = Some(tag);
                 Ok(Outcome::Done)

@@ -834,3 +834,124 @@ mod ytdlp_tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
+
+mod state_finalize_tests {
+    use super::*;
+    use crate::core::layout::Platform;
+    use crate::core::verify::ToolVersions;
+    use crate::infra::workspace::discover;
+    use crate::startup::runtime::{finalize_unchanged, install_staged};
+    use crate::startup::ytdlp::finalize_current;
+    use std::collections::HashSet;
+    use time::{Duration, OffsetDateTime};
+
+    fn remote_tools() -> ToolVersions {
+        ToolVersions {
+            node: "v26.13.1".into(),
+            ffmpeg: "9.0.2".into(),
+            ffprobe: "9.0.2".into(),
+        }
+    }
+
+    fn seeded_state(now: OffsetDateTime) -> State {
+        let mut state = State::default();
+        state::mark_updated(
+            &mut state,
+            Component::Node,
+            "v26.13.1",
+            now - Duration::days(3),
+        );
+        state::mark_updated(
+            &mut state,
+            Component::Ffmpeg,
+            "9.0.2",
+            now - Duration::days(3),
+        );
+        state::mark_updated(
+            &mut state,
+            Component::Ffprobe,
+            "9.0.2",
+            now - Duration::days(3),
+        );
+        state
+    }
+
+    #[test]
+    fn all_latest_advances_every_runtime_timestamp() {
+        let now = OffsetDateTime::now_utc();
+        let mut state = seeded_state(now);
+        let before = state.component(Component::Node).last_updated_at.clone();
+
+        finalize_unchanged(&mut state, &remote_tools(), &HashSet::new(), now);
+
+        for component in Component::runtime_components() {
+            assert_ne!(
+                state.component(component).last_updated_at,
+                before,
+                "{component:?}: last_updated_at must advance"
+            );
+        }
+    }
+
+    #[test]
+    fn mixed_change_advances_only_unchanged_timestamps() {
+        let now = OffsetDateTime::now_utc();
+        let mut state = seeded_state(now);
+        let before = state.component(Component::Ffmpeg).last_updated_at.clone();
+        let changed: HashSet<Component> = [Component::Ffmpeg].into_iter().collect();
+
+        finalize_unchanged(&mut state, &remote_tools(), &changed, now);
+
+        assert_eq!(state.component(Component::Ffmpeg).last_updated_at, before);
+        assert_ne!(state.component(Component::Node).last_updated_at, before);
+        assert_ne!(state.component(Component::Ffprobe).last_updated_at, before);
+    }
+
+    #[tokio::test]
+    async fn install_staged_marks_only_changed_components() {
+        let now = OffsetDateTime::now_utc();
+        let root = std::env::temp_dir().join(format!(
+            "takumi-vid-dl-install-state-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let workspace = discover(&root, Platform::WindowsX64).unwrap();
+        let staged = root.join("staged");
+        std::fs::create_dir_all(&staged).unwrap();
+        let mut state = State::default();
+        let changed: HashSet<Component> = [Component::Ffmpeg].into_iter().collect();
+
+        install_staged(
+            &workspace,
+            &staged,
+            &changed,
+            &remote_tools(),
+            &mut state,
+            now,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(state.component(Component::Node).installed_version, "");
+        assert_eq!(
+            state.component(Component::Ffmpeg).installed_version,
+            "9.0.2"
+        );
+        assert_eq!(state.component(Component::Node).last_updated_at, None);
+        assert!(state.component(Component::Ffmpeg).last_updated_at.is_some());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn ytdlp_current_advances_timestamp_without_changing_version() {
+        let now = OffsetDateTime::now_utc();
+        let mut state = State::default();
+        state::mark_updated(&mut state, Component::Ytdlp, "old", now - Duration::days(3));
+        let before = state.component(Component::Ytdlp).last_updated_at.clone();
+
+        finalize_current(&mut state, "old", now);
+
+        assert_ne!(state.component(Component::Ytdlp).last_updated_at, before);
+        assert_eq!(state.component(Component::Ytdlp).installed_version, "old");
+    }
+}

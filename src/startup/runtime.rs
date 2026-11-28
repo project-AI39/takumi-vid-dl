@@ -42,6 +42,28 @@ pub async fn fetch_runtime(
     Ok((manifest, sums, artifact))
 }
 
+/// リモートと同一版だったコンポーネントの `last_updated_at` を進める。
+/// 新版のコンポーネントは配置成功後にのみ確定するため、ここでは対象外とする。
+pub fn finalize_unchanged(
+    state: &mut State,
+    tools: &ToolVersions,
+    changed: &HashSet<Component>,
+    now: OffsetDateTime,
+) {
+    for component in Component::runtime_components() {
+        if changed.contains(&component) {
+            continue;
+        }
+        let version = match component {
+            Component::Node => &tools.node,
+            Component::Ffmpeg => &tools.ffmpeg,
+            Component::Ffprobe => &tools.ffprobe,
+            _ => unreachable!(),
+        };
+        state::mark_updated(state, component, version, now);
+    }
+}
+
 /// 取得した一時ファイルのサイズとハッシュを manifest / SHA256SUMS と照合する。
 pub fn verify_runtime(
     manifest: &AggregateManifest,
@@ -103,15 +125,6 @@ pub async fn install_staged(
     state: &mut State,
     now: OffsetDateTime,
 ) -> Result<()> {
-    let local = ToolVersions {
-        node: state.component(Component::Node).installed_version.clone(),
-        ffmpeg: state.component(Component::Ffmpeg).installed_version.clone(),
-        ffprobe: state
-            .component(Component::Ffprobe)
-            .installed_version
-            .clone(),
-    };
-
     let source = temporary.to_path_buf();
     let destination = workspace.app_root.clone();
     let run_temp_root = workspace.run_temp_root.clone();
@@ -129,13 +142,7 @@ pub async fn install_staged(
             Component::Ffprobe => &remote.ffprobe,
             _ => unreachable!(),
         };
-        let confirmed_latest = match component {
-            Component::Node => local.node == *version,
-            Component::Ffmpeg => local.ffmpeg == *version,
-            Component::Ffprobe => local.ffprobe == *version,
-            _ => false,
-        };
-        if changed.contains(&component) || confirmed_latest {
+        if changed.contains(&component) {
             state::mark_updated(state, component, version, now);
         }
     }

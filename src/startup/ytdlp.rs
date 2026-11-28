@@ -58,6 +58,11 @@ pub async fn fetch_ytdlp(
     Ok((release.tag_name, Some(artifact)))
 }
 
+/// リリース側と同一版だと確認できたときに state を確定する。
+pub fn finalize_current(state: &mut State, tag: &str, now: OffsetDateTime) {
+    state::mark_updated(state, Component::Ytdlp, tag, now);
+}
+
 pub fn install_from_file(
     path: &Path,
     expected: &str,
