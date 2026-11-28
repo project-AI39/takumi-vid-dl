@@ -1,3 +1,6 @@
+pub mod github;
+pub mod http;
+pub mod install;
 pub mod process;
 pub mod workspace;
 

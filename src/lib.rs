@@ -1,11 +1,9 @@
 pub mod app;
-pub mod archive;
 pub mod bootstrap;
 pub mod cli;
 pub mod core;
 pub mod download;
 pub mod infra;
-pub mod net;
 pub mod phase;
 pub mod runtime;
 pub mod ui;

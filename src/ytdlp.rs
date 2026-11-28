@@ -4,44 +4,15 @@ use anyhow::{anyhow, Context, Result};
 use reqwest::Client;
 use time::OffsetDateTime;
 
-use crate::core::layout::{self, Platform};
 use crate::core::state::{self, Component, State};
 use crate::core::verify;
+use crate::infra::github;
+use crate::infra::http;
+use crate::infra::http::DownloadedFile;
 use crate::infra::workspace::{self, Workspace};
-use crate::net;
-use crate::net::DownloadedFile;
 
 const RELEASES_LATEST: &str =
     "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest";
-
-#[derive(Clone, Debug, serde::Deserialize)]
-pub struct Asset {
-    pub name: String,
-    pub browser_download_url: String,
-}
-
-#[derive(Clone, Debug, serde::Deserialize)]
-pub struct Release {
-    pub tag_name: String,
-    pub published_at: String,
-    pub assets: Vec<Asset>,
-}
-
-pub async fn fetch_latest(client: &Client) -> Result<Release> {
-    net::fetch_json(RELEASES_LATEST, client)
-        .await
-        .context("failed to fetch yt-dlp nightly release")
-}
-
-pub fn select_asset(release: &Release, platform: Platform) -> Result<Asset> {
-    let name = layout::ytdlp_asset(platform);
-    release
-        .assets
-        .iter()
-        .find(|asset| asset.name == name)
-        .cloned()
-        .ok_or_else(|| anyhow!("yt-dlp asset not found: {name}"))
-}
 
 /// release を確認し、必要なら binary を一時ファイルへ取得してハッシュを検証する。
 /// インストール済みで更新が無い場合は `None` を返す。
@@ -50,8 +21,10 @@ pub async fn fetch_ytdlp(
     client: &Client,
     installed: &str,
 ) -> Result<(String, Option<DownloadedFile>)> {
-    let release = fetch_latest(client).await?;
-    let asset = select_asset(&release, workspace.platform)?;
+    let release = github::fetch(client, RELEASES_LATEST)
+        .await
+        .context("failed to fetch yt-dlp nightly release")?;
+    let asset = github::select_asset(&release, workspace.platform)?;
     let binary = workspace.paths.ytdlp_exe(workspace.platform);
     if installed == release.tag_name && binary.is_file() {
         return Ok((release.tag_name, None));
@@ -62,14 +35,14 @@ pub async fn fetch_ytdlp(
         .iter()
         .find(|value| value.name == workspace::YTDLP_SUMS)
         .ok_or_else(|| anyhow!("yt-dlp SHA2-256SUMS asset is missing"))?;
-    let checksums = net::download_bytes(&sums_asset.browser_download_url, client).await?;
+    let checksums = http::download_bytes(&sums_asset.browser_download_url, client).await?;
     let checksums_text = String::from_utf8(checksums).context("checksums are not UTF-8")?;
     let sums = verify::parse_sha256sums(&checksums_text)?;
     let expected = sums
         .get(&asset.name)
         .ok_or_else(|| anyhow!("checksum missing for {}", asset.name))?;
 
-    let artifact = net::download_to_file(
+    let artifact = http::download_to_file(
         &asset.browser_download_url,
         client,
         &workspace.temp_root,
@@ -134,7 +107,9 @@ pub async fn install_ytdlp(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::layout::Platform;
     use crate::core::verify::sha256_hex;
+    use crate::infra::github::{Asset, Release};
     use std::path::PathBuf;
 
     fn release() -> Release {
@@ -171,7 +146,9 @@ mod tests {
     #[test]
     fn ytdlp_selects_asset_by_platform() {
         assert_eq!(
-            select_asset(&release(), Platform::WindowsX64).unwrap().name,
+            github::select_asset(&release(), Platform::WindowsX64)
+                .unwrap()
+                .name,
             "yt-dlp.exe"
         );
     }
@@ -180,7 +157,7 @@ mod tests {
     fn ytdlp_rejects_missing_asset() {
         let mut empty = release();
         empty.assets.clear();
-        assert!(select_asset(&empty, Platform::WindowsX64).is_err());
+        assert!(github::select_asset(&empty, Platform::WindowsX64).is_err());
     }
 
     #[test]

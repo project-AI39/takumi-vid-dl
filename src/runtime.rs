@@ -2,62 +2,42 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Context, Result};
-use serde::Deserialize;
 use time::OffsetDateTime;
 
-use crate::archive;
 use crate::core::layout;
 use crate::core::state::{self, Component, State};
 use crate::core::verify::{self, AggregateManifest, ToolVersions};
+use crate::infra::github::{self, Release};
+use crate::infra::http;
+use crate::infra::http::DownloadedFile;
+use crate::infra::install;
 use crate::infra::workspace::{self, Workspace};
-use crate::net;
-use crate::net::DownloadedFile;
 
 const RELEASE_API: &str =
     "https://api.github.com/repos/project-AI39/takumi-vid-dl/releases/tags/runtime-v1.0.0";
-
-#[derive(Clone, Debug, Deserialize)]
-struct ReleaseAsset {
-    name: String,
-    browser_download_url: String,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct Release {
-    assets: Vec<ReleaseAsset>,
-}
-
-fn asset_url<'a>(release: &'a Release, name: &str) -> Result<&'a str> {
-    release
-        .assets
-        .iter()
-        .find(|asset| asset.name == name)
-        .map(|asset| asset.browser_download_url.as_str())
-        .ok_or_else(|| anyhow!("runtime asset not found in release: {name}"))
-}
 
 /// Runtime の manifest とチェックサムを取得し、ZIP を一時ファイルへ保存する。
 pub async fn fetch_runtime(
     workspace: &Workspace,
     client: &reqwest::Client,
 ) -> Result<(AggregateManifest, HashMap<String, String>, DownloadedFile)> {
-    let release: Release = net::fetch_json(RELEASE_API, client)
+    let release: Release = github::fetch(client, RELEASE_API)
         .await
         .context("failed to fetch runtime release")?;
     let zip_name = layout::runtime_asset(workspace.platform, workspace::RUNTIME_TAG);
-    let zip_url = asset_url(&release, &zip_name)?;
-    let sums_url = asset_url(&release, workspace::RUNTIME_SUMS)?;
-    let manifest_url = asset_url(&release, workspace::RUNTIME_MANIFEST)?;
+    let zip_url = github::asset_url(&release, &zip_name)?;
+    let sums_url = github::asset_url(&release, workspace::RUNTIME_SUMS)?;
+    let manifest_url = github::asset_url(&release, workspace::RUNTIME_MANIFEST)?;
 
-    let sums_bytes = net::download_bytes(sums_url, client).await?;
+    let sums_bytes = http::download_bytes(sums_url, client).await?;
     let sums_text = String::from_utf8(sums_bytes).context("runtime checksums are not UTF-8")?;
     let sums = verify::parse_sha256sums(&sums_text)?;
 
-    let manifest_bytes = net::download_bytes(manifest_url, client).await?;
+    let manifest_bytes = http::download_bytes(manifest_url, client).await?;
     let manifest: AggregateManifest =
         serde_json::from_slice(&manifest_bytes).context("invalid runtime manifest")?;
 
-    let artifact = net::download_to_file(zip_url, client, &workspace.temp_root, &zip_name).await?;
+    let artifact = http::download_to_file(zip_url, client, &workspace.temp_root, &zip_name).await?;
     Ok((manifest, sums, artifact))
 }
 
@@ -97,7 +77,7 @@ pub async fn extract_staged(
     let source = artifact.path.clone();
     let destination = temporary.clone();
     let selected = changed.clone();
-    tokio::task::spawn_blocking(move || archive::extract_runtime(&source, &destination, &selected))
+    tokio::task::spawn_blocking(move || install::extract_runtime(&source, &destination, &selected))
         .await
         .context("runtime extraction task failed")??;
 
@@ -134,7 +114,7 @@ pub async fn install_staged(
     let source = temporary.to_path_buf();
     let destination = workspace.app_root.clone();
     let selected = changed.clone();
-    tokio::task::spawn_blocking(move || archive::install_atomic(&source, &destination, &selected))
+    tokio::task::spawn_blocking(move || install::install_atomic(&source, &destination, &selected))
         .await
         .context("runtime install task failed")??;
 

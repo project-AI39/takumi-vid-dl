@@ -6,9 +6,9 @@ use crate::core::progress::{
 };
 use crate::core::state::State;
 use crate::core::versions::{Tool, VersionLine};
+use crate::infra::http;
+use crate::infra::http::DownloadedFile;
 use crate::infra::workspace;
-use crate::net;
-use crate::net::DownloadedFile;
 use crate::phase::PhaseRunner;
 use std::cell::{Cell, RefCell};
 use tokio::sync::watch;
@@ -435,7 +435,7 @@ fn decodes_all_codes_uniquely() {
 async fn scripted_runner_runs_without_io() {
     let root = TestRoot::new("scripted");
     let workspace = root.workspace();
-    let client = net::client();
+    let client = http::client();
     let (actual, calls, result) = run_script(
         &client,
         [ScriptOutcome::Done; 8],
@@ -457,7 +457,7 @@ async fn scripted_runner_runs_without_io() {
 async fn cleanup_runs_on_success_and_failure() {
     let root = TestRoot::new("cleanup-orchestrator");
     let workspace = root.workspace();
-    let client = net::client();
+    let client = http::client();
     let artifacts = InjectedArtifacts::new(workspace);
 
     let (actual, _, result) = run_script_with_setup(
@@ -497,7 +497,7 @@ async fn cleanup_runs_on_success_and_failure() {
 async fn version_line_is_kept_on_failure() {
     let root = TestRoot::new("version-line");
     let workspace = root.workspace();
-    let client = net::client();
+    let client = http::client();
     let mut script = [ScriptOutcome::Done; 8];
     script[7] = ScriptOutcome::Failed;
 
@@ -522,7 +522,7 @@ async fn version_line_is_kept_on_failure() {
 async fn stages_publish_running_then_terminal() {
     let root = TestRoot::new("transitions");
     let workspace = root.workspace();
-    let client = net::client();
+    let client = http::client();
     let mut script = [ScriptOutcome::Done; 8];
     script[2] = ScriptOutcome::Failed;
 
@@ -585,7 +585,7 @@ async fn stages_publish_running_then_terminal() {
 async fn twenty_four_named_cases() {
     let root = TestRoot::new("named");
     let workspace = root.workspace();
-    let client = net::client();
+    let client = http::client();
     let state = State::default();
     const D: ScriptOutcome = ScriptOutcome::Done;
     const S: ScriptOutcome = ScriptOutcome::Skipped;
@@ -625,7 +625,7 @@ async fn twenty_four_named_cases() {
 async fn all_6561_outcome_scripts() {
     let root = TestRoot::new("exhaustive");
     let workspace = root.workspace();
-    let client = net::client();
+    let client = http::client();
     let state = State::default();
     let total = 3u32.pow(8);
     let started = std::time::Instant::now();
@@ -654,7 +654,7 @@ async fn all_6561_outcome_scripts() {
 #[tokio::test]
 async fn stages_emit_exactly_one_terminal_state() {
     let root = TestRoot::new("terminal");
-    let client = net::client();
+    let client = http::client();
     let mut script = [ScriptOutcome::Done; 8];
     script[1] = ScriptOutcome::Skipped;
     let (state, _, _) = run_script(&client, script, root.workspace(), &State::default()).await;
@@ -665,7 +665,7 @@ async fn stages_emit_exactly_one_terminal_state() {
 #[tokio::test]
 async fn failure_finishes_state_with_partial_result() {
     let root = TestRoot::new("finish-error");
-    let client = net::client();
+    let client = http::client();
     let mut script = [ScriptOutcome::Done; 8];
     script[7] = ScriptOutcome::Failed;
     let (state, _, result) = run_script(&client, script, root.workspace(), &State::default()).await;
@@ -686,7 +686,7 @@ async fn failure_finishes_state_with_partial_result() {
 #[tokio::test]
 async fn failure_aborts_remaining_stages() {
     let root = TestRoot::new("abort");
-    let client = net::client();
+    let client = http::client();
     let mut script = [ScriptOutcome::Done; 8];
     script[1] = ScriptOutcome::Failed;
     let (state, _, _) = run_script(&client, script, root.workspace(), &State::default()).await;
@@ -708,7 +708,7 @@ async fn cleanup_removes_temporary_artifacts() {
     let artifacts = InjectedArtifacts::new(workspace);
 
     let plan = BootstrapPlan::compute(&State::default(), OffsetDateTime::now_utc());
-    let mut ctx = BootstrapContext::new(State::default(), workspace.clone(), net::client(), plan);
+    let mut ctx = BootstrapContext::new(State::default(), workspace.clone(), http::client(), plan);
     artifacts.setup()(&mut ctx);
     cleanup(&ctx).await;
     artifacts.assert_removed();

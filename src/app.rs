@@ -8,8 +8,8 @@ use crate::core::layout;
 use crate::core::progress::{ProgressState, ResultData};
 
 use crate::download;
+use crate::infra::http;
 use crate::infra::workspace;
-use crate::net;
 use crate::phase;
 use crate::ui;
 
@@ -28,7 +28,7 @@ pub async fn run() -> Result<Vec<String>> {
     let (tx, rx) = watch::channel(ProgressState::default());
     let ui_task = tokio::spawn(ui::run(rx));
 
-    let lines = bootstrap::run(&tx, workspace, state, net::client()).await;
+    let lines = bootstrap::run(&tx, workspace, state, http::client()).await;
 
     if lines.is_ok() && args.has_url() {
         let mut ctx = download::DownloadContext {

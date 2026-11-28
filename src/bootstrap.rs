@@ -12,9 +12,9 @@ use crate::core::progress::{
 use crate::core::state::{self, Component, State};
 use crate::core::verify::{self, AggregateManifest, ToolVersions};
 use crate::core::versions::{self, VersionLine};
+use crate::infra::http::DownloadedFile;
 use crate::infra::process;
 use crate::infra::workspace::{self, Workspace};
-use crate::net::DownloadedFile;
 use crate::phase::{self, PhaseRunner};
 use crate::{runtime, ytdlp};
 
