@@ -234,3 +234,60 @@ async fn run_plain_closes_when_channel_closes() {
     drop(tx);
     run(rx).await.unwrap();
 }
+
+#[test]
+fn strip_ansi_removes_escapes_and_cr() {
+    assert_eq!(
+        crate::ui::strip_ansi("\x1b[31mred\x1b[0m\r\nnext"),
+        "red\nnext"
+    );
+    assert_eq!(crate::ui::strip_ansi("a\x1b]0;title\x07b"), "ab");
+}
+
+#[test]
+fn wrap_text_preserves_all_characters() {
+    let text = "--js-runtimes node:D:\\very\\long\\path\\to\\node --ffmpeg-location D:\\ffmpeg https://example.test/v";
+    let lines = wrap_text(text, 20);
+    let joined = lines.join("");
+    let compact: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
+    let joined_compact: String = joined.chars().filter(|ch| !ch.is_whitespace()).collect();
+    assert_eq!(joined_compact, compact);
+}
+
+#[test]
+fn result_label_distinguishes_three_states() {
+    assert_eq!(result_label(0, Some(0)), "正常");
+    assert_eq!(result_label(2, Some(0)), "問題あり（stderr 2行）");
+    assert_eq!(result_label(1, Some(2)), "エラー（exit code 2）");
+}
+
+#[test]
+fn download_lines_appends_in_order_and_counts_stderr() {
+    let mut sink = DownloadLines::new(Vec::new(), Vec::new());
+    sink.section("Command", false).unwrap();
+    sink.text("exe --encoding utf-8").unwrap();
+    sink.section("Download", false).unwrap();
+    sink.line("first", false);
+    sink.line("\x1b[33mWARNING: x\x1b[0m", true);
+    sink.result("問題あり（stderr 1行）", false).unwrap();
+
+    let out = String::from_utf8(sink.out.borrow().clone()).unwrap();
+    let err = String::from_utf8(sink.err.borrow().clone()).unwrap();
+    assert!(out.find("+==== Command ====+").unwrap() < out.find("exe --encoding utf-8").unwrap());
+    assert!(out.find("exe --encoding utf-8").unwrap() < out.find("+==== Download ====+").unwrap());
+    assert!(out.contains("first"));
+    assert_eq!(err, "WARNING: x\n");
+    assert_eq!(sink.stderr_lines(), 1);
+    assert!(out.contains("問題あり（stderr 1行）"));
+    assert!(!out.contains('\x1b'));
+}
+
+#[test]
+fn download_lines_styled_sections_use_ansi_only_for_headers() {
+    let mut sink = DownloadLines::new(Vec::new(), Vec::new());
+    sink.section("Command", true).unwrap();
+    sink.line("plain line", false);
+    let out = String::from_utf8(sink.out.borrow().clone()).unwrap();
+    assert!(out.contains("\x1b[97m"));
+    assert!(out.contains("plain line"));
+}

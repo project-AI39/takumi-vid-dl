@@ -1,3 +1,4 @@
+use std::cell::{Cell, RefCell};
 use std::io::{stdout, IsTerminal, Write};
 use std::time::Duration;
 
@@ -9,15 +10,152 @@ use crate::core::progress::{ProgressState, Stage, StageStatus};
 pub mod render;
 pub use render::*;
 
-/// yt-dlp の行を端末へ出す本番実装。
-pub struct TerminalLines;
+/// yt-dlp 由来の ANSI エスケープと bare CR を best-effort で落とす。
+pub fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\u{1b}' => match chars.next() {
+                Some('[') => {
+                    for next in chars.by_ref() {
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let mut escaped = false;
+                    for next in chars.by_ref() {
+                        if next == '\u{7}' {
+                            break;
+                        }
+                        if next == '\u{1b}' {
+                            escaped = true;
+                            continue;
+                        }
+                        if escaped && next == '\\' {
+                            break;
+                        }
+                        escaped = false;
+                    }
+                }
+                Some(_) => {}
+                None => break,
+            },
+            '\r' => {}
+            _ => out.push(ch),
+        }
+    }
+    out
+}
 
-impl LineSink for TerminalLines {
+/// 情報が失われないように単語境界を優先して折り返す。
+pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(1);
+    let mut result = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split(' ') {
+            let push_chunks = |word: &str, line: &mut String, result: &mut Vec<String>| {
+                let mut rest = word;
+                while rest.chars().count() > width {
+                    let cut = rest
+                        .char_indices()
+                        .nth(width)
+                        .map(|(index, _)| index)
+                        .unwrap_or(rest.len());
+                    result.push(rest[..cut].to_string());
+                    rest = &rest[cut..];
+                }
+                line.push_str(rest);
+            };
+            if line.is_empty() {
+                push_chunks(word, &mut line, &mut result);
+            } else if line.chars().count() + 1 + word.chars().count() <= width {
+                line.push(' ');
+                line.push_str(word);
+            } else {
+                result.push(std::mem::take(&mut line));
+                push_chunks(word, &mut line, &mut result);
+            }
+        }
+        result.push(line);
+    }
+    result
+}
+
+pub fn result_label(stderr_lines: usize, exit_code: Option<i32>) -> String {
+    match exit_code {
+        Some(code) if code != 0 => format!("エラー（exit code {code}）"),
+        Some(_) if stderr_lines > 0 => format!("問題あり（stderr {stderr_lines}行）"),
+        Some(_) => "正常".to_string(),
+        None => "エラー（exit code なし）".to_string(),
+    }
+}
+
+fn section_title(title: &str, styled: bool) -> String {
+    if styled {
+        format!("\x1b[97m+==== {title} ====+\x1b[0m")
+    } else {
+        format!("+==== {title} ====+")
+    }
+}
+
+fn section_end(styled: bool) -> &'static str {
+    if styled {
+        "\x1b[97m+--------------------+\x1b[0m"
+    } else {
+        "+--------------------+"
+    }
+}
+
+/// yt-dlp の行を書き足しで表示し、stderr の行数を数える本番実装。
+pub struct DownloadLines<W: Write, E: Write> {
+    out: RefCell<W>,
+    err: RefCell<E>,
+    stderr_lines: Cell<usize>,
+}
+
+impl<W: Write, E: Write> DownloadLines<W, E> {
+    pub fn new(out: W, err: E) -> Self {
+        Self {
+            out: RefCell::new(out),
+            err: RefCell::new(err),
+            stderr_lines: Cell::new(0),
+        }
+    }
+
+    pub fn stderr_lines(&self) -> usize {
+        self.stderr_lines.get()
+    }
+
+    pub fn section(&mut self, title: &str, styled: bool) -> Result<()> {
+        writeln!(self.out.borrow_mut(), "{}", section_title(title, styled))?;
+        Ok(())
+    }
+
+    pub fn text(&mut self, text: &str) -> Result<()> {
+        writeln!(self.out.borrow_mut(), "{text}")?;
+        Ok(())
+    }
+
+    pub fn result(&mut self, label: &str, styled: bool) -> Result<()> {
+        self.section("Result", styled)?;
+        self.text(label)?;
+        writeln!(self.out.borrow_mut(), "{}", section_end(styled))?;
+        Ok(())
+    }
+}
+
+impl<W: Write, E: Write> LineSink for DownloadLines<W, E> {
     fn line(&self, text: &str, stderr: bool) {
+        let clean = strip_ansi(text);
         if stderr {
-            eprintln!("{text}");
+            self.stderr_lines.set(self.stderr_lines.get() + 1);
+            let _ = writeln!(self.err.borrow_mut(), "{clean}");
         } else {
-            println!("{text}");
+            let _ = writeln!(self.out.borrow_mut(), "{clean}");
         }
     }
 }

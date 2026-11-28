@@ -294,3 +294,91 @@ async fn failure_halts_execute() {
         ]
     );
 }
+
+#[test]
+fn masked_argv_masks_all_supported_forms() {
+    let argv = os(&[
+        "-u",
+        "USER",
+        "-p",
+        "PASS",
+        "--username=EQUSER",
+        "--password=EQPASS",
+        "--video-password",
+        "VIDEO",
+        "--ap-username=APUSER",
+        "--ap-password",
+        "APPASS",
+        "-uMERGED",
+        "-p=MERGED_EQ",
+        "--url",
+    ]);
+    let original = argv.clone();
+    let masked = masked_argv(&argv);
+    let masked_text: Vec<String> = masked
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(masked_text[1], "PRIVATE");
+    assert_eq!(masked_text[3], "PRIVATE");
+    assert_eq!(masked_text[4], "--username=PRIVATE");
+    assert_eq!(masked_text[5], "--password=PRIVATE");
+    assert_eq!(masked_text[7], "PRIVATE");
+    assert_eq!(masked_text[8], "--ap-username=PRIVATE");
+    assert_eq!(masked_text[10], "PRIVATE");
+    assert_eq!(masked_text[11], "-uPRIVATE");
+    assert_eq!(masked_text[12], "-p=PRIVATE");
+    assert_eq!(masked_text[13], "--url");
+    for secret in [
+        "USER",
+        "PASS",
+        "EQUSER",
+        "EQPASS",
+        "VIDEO",
+        "APUSER",
+        "APPASS",
+        "MERGED",
+        "MERGED_EQ",
+    ] {
+        assert!(
+            !masked_text.iter().any(|item| item.contains(secret)),
+            "{secret}"
+        );
+    }
+    assert_eq!(argv, original);
+}
+
+#[test]
+fn masked_argv_stops_at_separator() {
+    let argv = os(&["--password", "SECRET", "--", "--password", "PLAIN"]);
+    let masked = masked_argv(&argv);
+    let masked_text: Vec<String> = masked
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        masked_text,
+        ["--password", "PRIVATE", "--", "--password", "PLAIN"]
+    );
+}
+
+#[test]
+fn command_display_contains_defaults_and_masks_secrets() {
+    let paths = test_paths();
+    let exe = paths.ytdlp_exe(crate::core::layout::Platform::WindowsX64);
+    let req = request(
+        &["--password", "SECRET", "https://example.test/v"],
+        true,
+        true,
+        true,
+    );
+    let argv = ytdlp_argv(&req, &paths);
+    let text = command_display(&exe, &argv);
+    assert!(text.contains("--js-runtimes"));
+    assert!(text.contains("--ffmpeg-location"));
+    assert!(text.contains("--encoding"));
+    assert!(text.contains("utf-8"));
+    assert!(text.contains("PRIVATE"));
+    assert!(!text.contains("SECRET"));
+    assert!(text.contains("https://example.test/v"));
+}

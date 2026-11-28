@@ -1,3 +1,5 @@
+use std::io::{stderr, stdout, IsTerminal};
+
 use anyhow::{Context, Result};
 use tokio::sync::watch;
 
@@ -36,13 +38,27 @@ pub async fn run() -> Result<()> {
 
     if outcome.is_ok() {
         if let Some(request) = download_request(args) {
+            let exe = download_workspace
+                .paths
+                .ytdlp_exe(download_workspace.platform);
+            let argv = video::ytdlp_argv(&request, &download_workspace.paths);
+            let command = video::command_display(&exe, &argv);
+            let styled = stdout().is_terminal();
+            let mut lines = ui::DownloadLines::new(stdout(), stderr());
+
+            lines.section("Command", styled)?;
+            for wrapped in ui::wrap_text(&command, 92) {
+                lines.text(&wrapped)?;
+            }
+            lines.section("Download", styled)?;
+
             let mut ctx = video::DownloadContext {
                 request,
                 ..Default::default()
             };
             if let Err(error) = phase::run_phase(
                 &mut ctx,
-                &video::DownloadRunner::new(download_workspace, Box::new(ui::TerminalLines)),
+                &video::DownloadRunner::new(download_workspace, &lines),
                 &NoopSink,
                 |_| ResultData::default(),
             )
@@ -50,6 +66,8 @@ pub async fn run() -> Result<()> {
             {
                 outcome = Err(error);
             }
+            let label = ui::result_label(lines.stderr_lines(), ctx.last_exit_code);
+            lines.result(&label, styled)?;
         }
     }
     outcome

@@ -1,6 +1,6 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Result};
 
@@ -58,6 +58,7 @@ pub struct Prepared {
 pub struct DownloadContext {
     pub request: DownloadRequest,
     pub prepared: Option<Prepared>,
+    pub last_exit_code: Option<i32>,
 }
 
 /// yt-dlp へ渡す argv を組み立てる。ユーザー引数は順序・内容を変えず、
@@ -82,18 +83,114 @@ pub fn ytdlp_argv(request: &DownloadRequest, paths: &RuntimePaths) -> Vec<OsStri
     argv
 }
 
-pub struct DownloadRunner {
-    pub workspace: Workspace,
-    pub lines: Box<dyn LineSink>,
+const PRIVATE: &str = "PRIVATE";
+const MASKED_EXACT: [&str; 7] = [
+    "-u",
+    "-p",
+    "--username",
+    "--password",
+    "--video-password",
+    "--ap-username",
+    "--ap-password",
+];
+const MASKED_PREFIX: [&str; 5] = [
+    "--username=",
+    "--password=",
+    "--video-password=",
+    "--ap-username=",
+    "--ap-password=",
+];
+
+/// 表示用 argv だけをマスクする。実行用 argv は変更しない。
+pub fn masked_argv(argv: &[OsString]) -> Vec<OsString> {
+    let mut out = Vec::with_capacity(argv.len());
+    let mut index = 0;
+    let mut stopped = false;
+
+    while index < argv.len() {
+        let arg = &argv[index];
+        if stopped {
+            out.push(arg.clone());
+            index += 1;
+            continue;
+        }
+        if arg.as_os_str() == OsStr::new("--") {
+            stopped = true;
+            out.push(arg.clone());
+            index += 1;
+            continue;
+        }
+
+        let text = arg.to_string_lossy();
+        if MASKED_EXACT.contains(&text.as_ref()) {
+            out.push(arg.clone());
+            if index + 1 < argv.len() {
+                out.push(OsString::from(PRIVATE));
+                index += 2;
+            } else {
+                index += 1;
+            }
+            continue;
+        }
+
+        let mut masked = None;
+        if let Some(prefix) = MASKED_PREFIX
+            .iter()
+            .find(|prefix| text.starts_with(**prefix))
+        {
+            let mut value = OsString::from(prefix.to_string());
+            value.push(PRIVATE);
+            masked = Some(value);
+        } else {
+            for short in ["-u", "-p"] {
+                if let Some(rest) = text.strip_prefix(short) {
+                    if !rest.is_empty() {
+                        let mut value = OsString::from(short);
+                        if rest.starts_with('=') {
+                            value.push("=");
+                        }
+                        value.push(PRIVATE);
+                        masked = Some(value);
+                        break;
+                    }
+                }
+            }
+        }
+        out.push(masked.unwrap_or_else(|| arg.clone()));
+        index += 1;
+    }
+    out
 }
 
-impl DownloadRunner {
-    pub fn new(workspace: Workspace, lines: Box<dyn LineSink>) -> Self {
+fn quote_token(text: &str) -> String {
+    if text.is_empty() || text.chars().any(char::is_whitespace) {
+        format!("\"{}\"", text.replace('"', "\\\""))
+    } else {
+        text.to_string()
+    }
+}
+
+/// 実際に起動する yt-dlp のコマンドを表示用文字列にする（全文・マスク済み）。
+pub fn command_display(path: &Path, argv: &[OsString]) -> String {
+    let mut parts = vec![quote_token(&path.as_os_str().to_string_lossy())];
+    for arg in masked_argv(argv) {
+        parts.push(quote_token(&arg.to_string_lossy()));
+    }
+    parts.join(" ")
+}
+
+pub struct DownloadRunner<'a> {
+    pub workspace: Workspace,
+    pub lines: &'a dyn LineSink,
+}
+
+impl<'a> DownloadRunner<'a> {
+    pub fn new(workspace: Workspace, lines: &'a dyn LineSink) -> Self {
         Self { workspace, lines }
     }
 }
 
-impl PhaseRunner for DownloadRunner {
+impl PhaseRunner for DownloadRunner<'_> {
     type Step = DownloadStep;
     type Context = DownloadContext;
 
@@ -138,9 +235,10 @@ impl PhaseRunner for DownloadRunner {
                         &prepared.path,
                         &prepared.argv,
                         &prepared.path_env,
-                        self.lines.as_ref(),
+                        self.lines,
                     )
                     .await?;
+                    ctx.last_exit_code = status.code();
                     ensure!(status.success(), "yt-dlp が失敗しました: {status}");
                     Ok(Outcome::Done)
                 }
