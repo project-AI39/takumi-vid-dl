@@ -515,6 +515,7 @@ mod progress_tests {
             workspace,
             reqwest::Client::new(),
             plan,
+            time::OffsetDateTime::now_utc(),
         );
         assert!(ctx.runtime_archive.is_none());
         assert!(ctx.runtime_manifest.is_none());

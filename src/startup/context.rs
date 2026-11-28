@@ -44,6 +44,7 @@ pub struct BootstrapContext {
     pub ytdlp_artifact: Option<DownloadedFile>,
     pub versions: Option<Vec<VersionLine>>,
     pub plan: BootstrapPlan,
+    pub now: OffsetDateTime,
 }
 
 impl BootstrapContext {
@@ -52,6 +53,7 @@ impl BootstrapContext {
         workspace: Workspace,
         client: reqwest::Client,
         plan: BootstrapPlan,
+        now: OffsetDateTime,
     ) -> Self {
         Self {
             state,
@@ -68,6 +70,7 @@ impl BootstrapContext {
             ytdlp_artifact: None,
             versions: None,
             plan,
+            now,
         }
     }
 

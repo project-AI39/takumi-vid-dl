@@ -1,7 +1,6 @@
 use std::future::Future;
 
 use anyhow::Result;
-use time::OffsetDateTime;
 
 use crate::core::progress::{
     Completion, EventSink, Outcome, Phase, ProgressEvent, ResultData, StepRef,
@@ -23,9 +22,6 @@ pub trait PhaseRunner {
         &'a self,
         step: Self::Step,
         ctx: &'a mut Self::Context,
-        sink: &'a dyn EventSink,
-        partial: ResultData,
-        now: OffsetDateTime,
     ) -> impl Future<Output = Result<Outcome>> + 'a;
 }
 
@@ -34,7 +30,6 @@ pub async fn run_phase<P: PhaseRunner>(
     ctx: &mut P::Context,
     runner: &P,
     sink: &dyn EventSink,
-    now: OffsetDateTime,
     partial: impl Fn(&P::Context) -> ResultData,
 ) -> Result<()> {
     for step in P::steps() {
@@ -44,7 +39,7 @@ pub async fn run_phase<P: PhaseRunner>(
             phase: P::PHASE,
             step: reference,
         });
-        let outcome = runner.run(*step, ctx, sink, before.clone(), now).await;
+        let outcome = runner.run(*step, ctx).await;
         match outcome {
             Ok(Outcome::Done) => sink.emit(ProgressEvent::StepCompleted {
                 phase: P::PHASE,

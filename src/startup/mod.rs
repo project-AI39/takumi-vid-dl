@@ -48,11 +48,9 @@ impl PhaseRunner for BootstrapRunner {
         &'a self,
         step: Stage,
         ctx: &'a mut BootstrapContext,
-        _sink: &'a dyn EventSink,
-        _partial: ResultData,
-        now: OffsetDateTime,
     ) -> impl Future<Output = Result<Outcome>> + 'a {
         let plan = ctx.plan.clone();
+        let now = ctx.now;
         async move { Stage::execute(step, &plan, ctx, now).await }
     }
 }
@@ -67,13 +65,13 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
     let started = Instant::now();
     let now = OffsetDateTime::now_utc();
     let plan = BootstrapPlan::compute(&state, now);
-    let mut ctx = BootstrapContext::new(state, workspace, client, plan);
+    let mut ctx = BootstrapContext::new(state, workspace, client, plan, now);
 
     sink.emit(ProgressEvent::PhaseStarted {
         phase: Phase::Bootstrap,
     });
     let outcome = async {
-        phase::run_phase(&mut ctx, runner, sink, now, |ctx| ResultData {
+        phase::run_phase(&mut ctx, runner, sink, |ctx| ResultData {
             rows: result_rows(ctx),
             elapsed: started.elapsed(),
         })

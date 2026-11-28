@@ -50,7 +50,6 @@ mod video_tests {
     use anyhow::{anyhow, Result};
     use std::cell::RefCell;
     use std::future::Future;
-    use time::OffsetDateTime;
 
     use crate::core::progress::{
         Completion, EventShape, EventSink, Outcome, Phase, ProgressEvent, ResultData, StepRef,
@@ -104,9 +103,6 @@ mod video_tests {
             &'a self,
             step: DownloadStep,
             _ctx: &'a mut DownloadContext,
-            _sink: &'a dyn EventSink,
-            _partial: ResultData,
-            _now: OffsetDateTime,
         ) -> impl Future<Output = Result<Outcome>> + 'a {
             async move {
                 self.calls.borrow_mut().push(step);
@@ -147,11 +143,9 @@ mod video_tests {
         let sink = RecordingSink(RefCell::new(Vec::new()));
         let mut ctx = DownloadContext::default();
 
-        run_phase(&mut ctx, &runner, &sink, OffsetDateTime::now_utc(), |_| {
-            ResultData::default()
-        })
-        .await
-        .unwrap();
+        run_phase(&mut ctx, &runner, &sink, |_| ResultData::default())
+            .await
+            .unwrap();
 
         assert_eq!(
             *runner.calls.borrow(),
@@ -178,11 +172,9 @@ mod video_tests {
         let mut ctx = DownloadContext::default();
 
         assert!(
-            run_phase(&mut ctx, &runner, &sink, OffsetDateTime::now_utc(), |_| {
-                ResultData::default()
-            },)
-            .await
-            .is_err()
+            run_phase(&mut ctx, &runner, &sink, |_| ResultData::default())
+                .await
+                .is_err()
         );
 
         assert_eq!(*runner.calls.borrow(), [DownloadStep::Prepare]);

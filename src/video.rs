@@ -3,10 +3,9 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use anyhow::{ensure, Result};
-use time::OffsetDateTime;
 
 use crate::core::output::LineSink;
-use crate::core::progress::{EventSink, Outcome, Phase, ResultData, StepRef};
+use crate::core::progress::{Outcome, Phase, StepRef};
 use crate::infra::process;
 use crate::infra::workspace::Workspace;
 use crate::phase::PhaseRunner;
@@ -33,12 +32,18 @@ impl DownloadStep {
     }
 }
 
+/// Prepare が確定させた実行情報。3つが同時に揃うことを型で保証する。
+#[derive(Clone, Debug)]
+pub struct Prepared {
+    pub argv: Vec<String>,
+    pub path: PathBuf,
+    pub path_env: OsString,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct DownloadContext {
     pub request: DownloadRequest,
-    pub argv: Vec<String>,
-    pub ytdlp_path: Option<PathBuf>,
-    pub path_env: Option<OsString>,
+    pub prepared: Option<Prepared>,
 }
 
 /// yt-dlp へ渡す argv を組み立てる。ユーザー引数は順序・内容を変えず、
@@ -78,9 +83,6 @@ impl PhaseRunner for DownloadRunner {
         &'a self,
         step: DownloadStep,
         ctx: &'a mut DownloadContext,
-        _sink: &'a dyn EventSink,
-        _partial: ResultData,
-        _now: OffsetDateTime,
     ) -> impl Future<Output = Result<Outcome>> + 'a {
         async move {
             match step {
@@ -97,22 +99,25 @@ impl PhaseRunner for DownloadRunner {
                         "yt-dlp が配置されていません: {}",
                         path.display()
                     );
-                    ctx.argv = ytdlp_argv(url, &ctx.request.ytdlp_args);
-                    ctx.path_env = Some(process::yt_dlp_path_env(&self.workspace.paths)?);
-                    ctx.ytdlp_path = Some(path);
+                    ctx.prepared = Some(Prepared {
+                        argv: ytdlp_argv(url, &ctx.request.ytdlp_args),
+                        path_env: process::yt_dlp_path_env(&self.workspace.paths)?,
+                        path,
+                    });
                     Ok(Outcome::Done)
                 }
                 DownloadStep::Execute => {
-                    let path = ctx
-                        .ytdlp_path
+                    let prepared = ctx
+                        .prepared
                         .take()
-                        .ok_or_else(|| anyhow::anyhow!("yt-dlp のパスが未確定です"))?;
-                    let path_env = ctx
-                        .path_env
-                        .as_deref()
-                        .ok_or_else(|| anyhow::anyhow!("PATH が未確定です"))?;
-                    let status =
-                        process::run_ytdlp(&path, &ctx.argv, path_env, self.lines.as_ref()).await?;
+                        .ok_or_else(|| anyhow::anyhow!("ダウンロードが準備されていません"))?;
+                    let status = process::run_ytdlp(
+                        &prepared.path,
+                        &prepared.argv,
+                        &prepared.path_env,
+                        self.lines.as_ref(),
+                    )
+                    .await?;
                     ensure!(status.success(), "yt-dlp が失敗しました: {status}");
                     Ok(Outcome::Done)
                 }

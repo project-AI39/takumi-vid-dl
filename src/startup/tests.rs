@@ -93,9 +93,6 @@ where
         &'a self,
         step: Stage,
         ctx: &'a mut BootstrapContext,
-        _sink: &'a dyn EventSink,
-        _partial: ResultData,
-        _now: OffsetDateTime,
     ) -> impl Future<Output = Result<Outcome>> + 'a {
         async move {
             if !self.setup_done.replace(true) {
@@ -704,7 +701,13 @@ async fn cleanup_removes_temporary_artifacts() {
     let artifacts = InjectedArtifacts::new(workspace);
 
     let plan = BootstrapPlan::compute(&State::default(), OffsetDateTime::now_utc());
-    let mut ctx = BootstrapContext::new(State::default(), workspace.clone(), http::client(), plan);
+    let mut ctx = BootstrapContext::new(
+        State::default(),
+        workspace.clone(),
+        http::client(),
+        plan,
+        OffsetDateTime::now_utc(),
+    );
     artifacts.setup()(&mut ctx);
     cleanup(&ctx).await;
     artifacts.assert_removed();
