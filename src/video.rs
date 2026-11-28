@@ -125,3 +125,6 @@ impl PhaseRunner for DownloadRunner {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
