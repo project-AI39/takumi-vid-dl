@@ -2,10 +2,10 @@ use anyhow::{Context, Result};
 use time::OffsetDateTime;
 use tokio::sync::watch;
 
-use crate::bootstrap;
 use crate::cli;
 use crate::core::layout;
 use crate::core::progress::{ProgressState, ResultData};
+use crate::startup;
 
 use crate::download;
 use crate::infra::http;
@@ -28,7 +28,7 @@ pub async fn run() -> Result<Vec<String>> {
     let (tx, rx) = watch::channel(ProgressState::default());
     let ui_task = tokio::spawn(ui::run(rx));
 
-    let lines = bootstrap::run(&tx, workspace, state, http::client()).await;
+    let lines = startup::run(&tx, workspace, state, http::client()).await;
 
     if lines.is_ok() && args.has_url() {
         let mut ctx = download::DownloadContext {

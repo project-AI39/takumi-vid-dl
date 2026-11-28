@@ -137,12 +137,3 @@ pub async fn install_staged(
     }
     workspace::save(&workspace.state_path, state)
 }
-
-pub async fn remove_dir(path: &Path) {
-    let target = path.to_path_buf();
-    let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&target)).await;
-}
-
-pub async fn remove_file(path: &Path) {
-    let _ = tokio::fs::remove_file(path).await;
-}

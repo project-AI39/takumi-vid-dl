@@ -1,6 +1,6 @@
 use super::*;
-use crate::bootstrap::BootstrapContext;
 use crate::core::state::Component;
+use crate::startup::BootstrapContext;
 use std::time::Duration;
 
 #[test]
@@ -147,7 +147,7 @@ fn context_slots_carry_stage_outputs() {
         crate::core::layout::detect().unwrap(),
     )
     .unwrap();
-    let plan = crate::bootstrap::BootstrapPlan::compute(
+    let plan = crate::startup::BootstrapPlan::compute(
         &crate::core::state::State::default(),
         time::OffsetDateTime::now_utc(),
     );

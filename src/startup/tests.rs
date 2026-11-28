@@ -4,7 +4,7 @@ use crate::core::progress::{
     Completion, EventShape, EventSink, ProgressEvent, ProgressState, ResultKey, StageStatus,
     StepRef,
 };
-use crate::core::state::State;
+use crate::core::state::{self, Component, State};
 use crate::core::versions::{Tool, VersionLine};
 use crate::infra::http;
 use crate::infra::http::DownloadedFile;
