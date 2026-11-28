@@ -64,6 +64,7 @@ fn download_request(args: cli::Args) -> Option<video::DownloadRequest> {
         argv: args.argv,
         wants_js_default: args.wants_js_default,
         wants_ffmpeg_default: args.wants_ffmpeg_default,
+        wants_encoding_default: args.wants_encoding_default,
     })
 }
 

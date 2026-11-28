@@ -77,11 +77,12 @@ fn os(argv: &[&str]) -> Vec<OsString> {
     argv.iter().map(OsString::from).collect()
 }
 
-fn request(argv: &[&str], js: bool, ffmpeg: bool) -> DownloadRequest {
+fn request(argv: &[&str], js: bool, ffmpeg: bool, encoding: bool) -> DownloadRequest {
     DownloadRequest {
         argv: os(argv),
         wants_js_default: js,
         wants_ffmpeg_default: ffmpeg,
+        wants_encoding_default: encoding,
     }
 }
 
@@ -98,10 +99,19 @@ fn ffmpeg_default(paths: &RuntimePaths) -> Vec<OsString> {
     ]
 }
 
+fn encoding_default() -> Vec<OsString> {
+    os(&["--encoding", "utf-8"])
+}
+
 #[test]
 fn ytdlp_argv_adds_both_runtime_defaults() {
     let paths = test_paths();
-    let req = request(&["--no-playlist", "https://example.test/v"], true, true);
+    let req = request(
+        &["--no-playlist", "https://example.test/v"],
+        true,
+        true,
+        false,
+    );
     let mut expected = js_default(&paths);
     expected.extend(ffmpeg_default(&paths));
     expected.extend(os(&["--no-playlist", "https://example.test/v"]));
@@ -115,6 +125,7 @@ fn ytdlp_argv_omits_js_default_when_user_specifies() {
         &["--js-runtimes", "bun", "https://example.test/v"],
         false,
         true,
+        false,
     );
     let mut expected = ffmpeg_default(&paths);
     expected.extend(os(&["--js-runtimes", "bun", "https://example.test/v"]));
@@ -127,6 +138,7 @@ fn ytdlp_argv_omits_ffmpeg_default_when_user_specifies() {
     let req = request(
         &["--ffmpeg-location", "/opt/ffmpeg", "https://example.test/v"],
         true,
+        false,
         false,
     );
     let mut expected = js_default(&paths);
@@ -145,6 +157,7 @@ fn ytdlp_argv_omits_ffmpeg_default_for_inline_form() {
         &["--ffmpeg-location=/opt/ffmpeg", "https://example.test/v"],
         true,
         false,
+        false,
     );
     let mut expected = js_default(&paths);
     expected.extend(os(&[
@@ -161,11 +174,57 @@ fn ytdlp_argv_keeps_separator_and_later_tokens() {
         &["https://example.test/v", "--", "--js-runtimes"],
         true,
         true,
+        true,
     );
     let mut expected = js_default(&paths);
     expected.extend(ffmpeg_default(&paths));
+    expected.extend(encoding_default());
     expected.extend(os(&["https://example.test/v", "--", "--js-runtimes"]));
     assert_eq!(ytdlp_argv(&req, &paths), expected);
+}
+
+#[test]
+fn ytdlp_argv_adds_encoding_default_when_unspecified() {
+    let paths = test_paths();
+    let req = request(
+        &["-o", "out.mp4", "https://example.test/v"],
+        false,
+        false,
+        true,
+    );
+    let mut expected = encoding_default();
+    expected.extend(os(&["-o", "out.mp4", "https://example.test/v"]));
+    assert_eq!(ytdlp_argv(&req, &paths), expected);
+}
+
+#[test]
+fn ytdlp_argv_omits_encoding_default_when_user_specifies() {
+    let paths = test_paths();
+    let req = request(
+        &["--encoding", "cp932", "https://example.test/v"],
+        false,
+        false,
+        false,
+    );
+    assert_eq!(
+        ytdlp_argv(&req, &paths),
+        os(&["--encoding", "cp932", "https://example.test/v"])
+    );
+}
+
+#[test]
+fn ytdlp_argv_omits_encoding_default_for_inline_form() {
+    let paths = test_paths();
+    let req = request(
+        &["--encoding=cp932", "https://example.test/v"],
+        false,
+        false,
+        false,
+    );
+    assert_eq!(
+        ytdlp_argv(&req, &paths),
+        os(&["--encoding=cp932", "https://example.test/v"])
+    );
 }
 
 #[test]

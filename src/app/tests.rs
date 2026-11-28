@@ -22,6 +22,7 @@ mod app_tests {
         );
         assert!(request.wants_js_default);
         assert!(request.wants_ffmpeg_default);
+        assert!(request.wants_encoding_default);
     }
 
     #[test]
@@ -34,6 +35,17 @@ mod app_tests {
         let request = download_request(args).unwrap();
         assert!(!request.wants_js_default);
         assert!(!request.wants_ffmpeg_default);
+        assert!(request.wants_encoding_default);
+        assert_eq!(request.argv.len(), 3);
+    }
+
+    #[test]
+    fn user_encoding_spec_is_forwarded() {
+        let args = Args::parse_from(["--encoding", "cp932", "https://example.test/v"]);
+        let request = download_request(args).unwrap();
+        assert!(!request.wants_encoding_default);
+        assert!(request.wants_js_default);
+        assert!(request.wants_ffmpeg_default);
         assert_eq!(request.argv.len(), 3);
     }
 }

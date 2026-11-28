@@ -9,6 +9,7 @@ mod cli_tests {
         assert!(args.argv.is_empty());
         assert!(args.wants_js_default);
         assert!(args.wants_ffmpeg_default);
+        assert!(args.wants_encoding_default);
     }
 
     #[test]
@@ -27,6 +28,7 @@ mod cli_tests {
         assert_eq!(args.argv, argv);
         assert!(args.wants_js_default);
         assert!(args.wants_ffmpeg_default);
+        assert!(args.wants_encoding_default);
     }
 
     #[test]
@@ -35,6 +37,7 @@ mod cli_tests {
             let args = Args::parse_from([spec, "https://example.test/v"]);
             assert!(!args.wants_js_default, "{spec}");
             assert!(args.wants_ffmpeg_default, "{spec}");
+            assert!(args.wants_encoding_default, "{spec}");
             assert_eq!(args.argv[0], OsString::from(spec));
         }
     }
@@ -45,6 +48,18 @@ mod cli_tests {
             let args = Args::parse_from([spec, "https://example.test/v"]);
             assert!(!args.wants_ffmpeg_default, "{spec}");
             assert!(args.wants_js_default, "{spec}");
+            assert!(args.wants_encoding_default, "{spec}");
+            assert_eq!(args.argv[0], OsString::from(spec));
+        }
+    }
+
+    #[test]
+    fn parse_from_detects_encoding_specs() {
+        for spec in ["--encoding", "--encoding=cp932"] {
+            let args = Args::parse_from([spec, "https://example.test/v"]);
+            assert!(!args.wants_encoding_default, "{spec}");
+            assert!(args.wants_js_default, "{spec}");
+            assert!(args.wants_ffmpeg_default, "{spec}");
             assert_eq!(args.argv[0], OsString::from(spec));
         }
     }
@@ -56,10 +71,12 @@ mod cli_tests {
             "--",
             "--js-runtimes",
             "--ffmpeg-location",
+            "--encoding",
         ]);
         assert!(args.wants_js_default);
         assert!(args.wants_ffmpeg_default);
-        assert_eq!(args.argv.len(), 4);
+        assert!(args.wants_encoding_default);
+        assert_eq!(args.argv.len(), 5);
     }
 
     #[test]
@@ -72,6 +89,7 @@ mod cli_tests {
             assert_eq!(args.argv, vec![bad]);
             assert!(args.wants_js_default);
             assert!(args.wants_ffmpeg_default);
+            assert!(args.wants_encoding_default);
         }
         #[cfg(windows)]
         {
@@ -81,6 +99,7 @@ mod cli_tests {
             assert_eq!(args.argv, vec![bad]);
             assert!(args.wants_js_default);
             assert!(args.wants_ffmpeg_default);
+            assert!(args.wants_encoding_default);
         }
     }
 }

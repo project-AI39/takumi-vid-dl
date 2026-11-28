@@ -17,6 +17,7 @@ pub struct DownloadRequest {
     pub argv: Vec<OsString>,
     pub wants_js_default: bool,
     pub wants_ffmpeg_default: bool,
+    pub wants_encoding_default: bool,
 }
 
 impl Default for DownloadRequest {
@@ -25,6 +26,7 @@ impl Default for DownloadRequest {
             argv: Vec::new(),
             wants_js_default: true,
             wants_ffmpeg_default: true,
+            wants_encoding_default: true,
         }
     }
 }
@@ -71,6 +73,10 @@ pub fn ytdlp_argv(request: &DownloadRequest, paths: &RuntimePaths) -> Vec<OsStri
     if request.wants_ffmpeg_default {
         argv.push(OsString::from("--ffmpeg-location"));
         argv.push(paths.ffmpeg_dir.clone().into_os_string());
+    }
+    if request.wants_encoding_default {
+        argv.push(OsString::from("--encoding"));
+        argv.push(OsString::from("utf-8"));
     }
     argv.extend(request.argv.iter().cloned());
     argv

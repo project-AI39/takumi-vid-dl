@@ -6,6 +6,7 @@ pub struct Args {
     pub argv: Vec<OsString>,
     pub wants_js_default: bool,
     pub wants_ffmpeg_default: bool,
+    pub wants_encoding_default: bool,
 }
 
 impl Default for Args {
@@ -14,6 +15,7 @@ impl Default for Args {
             argv: Vec::new(),
             wants_js_default: true,
             wants_ffmpeg_default: true,
+            wants_encoding_default: true,
         }
     }
 }
@@ -32,6 +34,7 @@ impl Args {
         let argv: Vec<OsString> = args.into_iter().map(Into::into).collect();
         let mut wants_js_default = true;
         let mut wants_ffmpeg_default = true;
+        let mut wants_encoding_default = true;
 
         for arg in &argv {
             if arg.as_os_str() == OsStr::new("--") {
@@ -47,12 +50,16 @@ impl Args {
             if text == "--ffmpeg-location" || text.starts_with("--ffmpeg-location=") {
                 wants_ffmpeg_default = false;
             }
+            if text == "--encoding" || text.starts_with("--encoding=") {
+                wants_encoding_default = false;
+            }
         }
 
         Self {
             argv,
             wants_js_default,
             wants_ffmpeg_default,
+            wants_encoding_default,
         }
     }
 }
