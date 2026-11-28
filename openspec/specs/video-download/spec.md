@@ -8,22 +8,85 @@ URL と yt-dlp 引数から動画ダウンロードを実行し、bootstrap が�
 
 ### Requirement: ダウンロード引数の入力
 
-システムは `<URL> [-- <yt-dlp argv...>]` を argv として受け付けなければならない（SHALL）。URL は最初の引数とし、`--` より後の引数は yt-dlp へそのまま転送しなければならない（SHALL）。シェル文字列として解釈してはならず（SHALL NOT）、`--` より前の位置に URL がない場合はエラーを報告しなければならない（SHALL）。
+システムは yt-dlp と同一の argv を引数として受け付け、ユーザーから渡された argv を解釈・並べ替え・文字列化せずに yt-dlp へ渡さなければならない（SHALL）。ランタイム既定値はユーザー argv の前方へ追加するだけで、ユーザー引数の順序や内容は変更しない（SHALL NOT）。URL の先頭固定と `--` による区切りは要求してはならない（SHALL NOT）。引数が空の場合はダウンロードを実行せず bootstrap のみを行わなければならない（SHALL）。OS が渡した引数の文字エンコーディングは不正な値でも保持し、シェル文字列へ組み直してはならない（SHALL NOT）。
 
 #### Scenario: URL と yt-dlp 引数の分離
 
-- **WHEN** `<URL> -- --no-playlist -o out.mp4` で起動する
-- **THEN** URL と2つの yt-dlp 引数が区切られて得られる
+- **WHEN** `--no-playlist -o out.mp4 <URL>` で起動する
+- **THEN** 3つの引数が順序・内容を変えずに yt-dlp へ渡される
 
 #### Scenario: URL のみの起動
 
 - **WHEN** `<URL>` だけで起動する
-- **THEN** yt-dlp へ渡す引数は空となる
+- **THEN** その1引数がそのまま yt-dlp へ渡される
 
 #### Scenario: URL の欠落
 
-- **WHEN** `--` のみ、または空文字を URL として起動する
-- **THEN** エラーが報告され非ゼロで終了する
+- **WHEN** `--version` のように URL を含まない引数で起動する
+- **THEN** エラーにはならず、その引数が yt-dlp へそのまま渡される
+
+#### Scenario: 引数なしの起動
+
+- **WHEN** 引数なしで起動する
+- **THEN** bootstrap のみが実行され、yt-dlp は起動されない
+
+#### Scenario: 旧形式の区切りは特別扱いしない
+
+- **WHEN** `<URL> -- --no-playlist` で起動する
+- **THEN** `--` は yt-dlp へそのまま渡され、`--no-playlist` は URL として扱われる
+
+#### Scenario: 不正な文字エンコーディングを含む引数
+
+- **WHEN** UTF-8 として不正なバイト列を含む引数で起動する
+- **THEN** panic せず、そのバイト列が yt-dlp へそのまま渡される
+
+### Requirement: JS ランタイム既定値の注入
+
+ユーザーの argv に JavaScript ランタイムの指定が無い場合、システムは bootstrap が配置した Node.js を yt-dlp が利用できるようにする引数をユーザー argv の前方へ追加しなければならない（SHALL）。ユーザー argv に指定がある場合は既定値を追加せず、ユーザー指定を優先しなければならない（SHALL）。指定の検出は最初の `--` までに限り、設定ファイル内の指定は走査してはならない（SHALL NOT）。
+
+#### Scenario: 指定が無い場合
+
+- **WHEN** `--no-playlist <URL>` で起動する
+- **THEN** yt-dlp の argv は `--js-runtimes node:<配置先> --no-playlist <URL>` となる
+
+#### Scenario: ユーザー指定がある場合
+
+- **WHEN** `--js-runtimes bun <URL>` で起動する
+- **THEN** Node.js の既定値は追加されず、ユーザー指定がそのまま yt-dlp へ渡される
+
+#### Scenario: クリア指定がある場合
+
+- **WHEN** `--no-js-runtimes <URL>` で起動する
+- **THEN** Node.js の既定値は追加されず、yt-dlp の JavaScript ランタイムが無効化される
+
+#### Scenario: 区切り以降は走査しない
+
+- **WHEN** `<URL> -- --js-runtimes` で起動する
+- **THEN** `--` 以降は URL として扱われ、Node.js の既定値が追加される
+
+### Requirement: ffmpeg / ffprobe の既定場所の注入
+
+ユーザーの argv に `--ffmpeg-location` が無い場合、システムは bootstrap が配置した ffmpeg と ffprobe のディレクトリを指す `--ffmpeg-location <配置先>` をユーザー argv の前方へ追加しなければならない（SHALL）。指定がある場合は既定値を追加せず、ユーザー指定を優先しなければならない（SHALL）。ffmpeg と ffprobe は同一ディレクトリに配置され、yt-dlp はこの1つの指定で両方を解決する。検出は最初の `--` までに限り、設定ファイルは走査してはならない（SHALL NOT）。
+
+#### Scenario: 指定が無い場合
+
+- **WHEN** `-o out.mp4 <URL>` で起動する
+- **THEN** yt-dlp の argv は `--ffmpeg-location <配置先> -o out.mp4 <URL>` となる
+
+#### Scenario: ユーザー指定がある場合
+
+- **WHEN** `--ffmpeg-location <PATH> <URL>` で起動する
+- **THEN** 配置済みディレクトリの既定値は追加されず、ユーザー指定がそのまま yt-dlp へ渡される
+
+#### Scenario: 同値形式の指定がある場合
+
+- **WHEN** `--ffmpeg-location=<PATH> <URL>` で起動する
+- **THEN** 既定値は追加されず、`--ffmpeg-location=<PATH>` がそのまま渡される
+
+#### Scenario: 区切り以降は走査しない
+
+- **WHEN** `<URL> -- --ffmpeg-location` で起動する
+- **THEN** `--` 以降は URL として扱われ、配置済みディレクトリの既定値が追加される
 
 ### Requirement: 配置済みツールの直接起動
 
@@ -31,13 +94,13 @@ URL と yt-dlp 引数から動画ダウンロードを実行し、bootstrap が�
 
 #### Scenario: yt-dlp の起動
 
-- **WHEN** URL と yt-dlp 引数が与えられる
+- **WHEN** yt-dlp の argv が与えられる
 - **THEN** 配置済み yt-dlp が引数配列で起動され、PATH 上の別バイナリは使用されない
 
 #### Scenario: ffmpeg の利用可能性
 
 - **WHEN** yt-dlp が動画の変換に ffmpeg を必要とする
-- **THEN** 配置済み ffmpeg と ffprobe のディレクトリが子プロセスの PATH に含まれる
+- **THEN** 配置済み ffmpeg と ffprobe のディレクトリが子プロセスの PATH に含まれ、`--ffmpeg-location` でそのディレクトリが指定される
 
 #### Scenario: yt-dlp の失敗
 
@@ -69,7 +132,7 @@ URL と yt-dlp 引数から動画ダウンロードを実行し、bootstrap が�
 
 #### Scenario: 準備段階の失敗
 
-- **WHEN** URL の解釈または yt-dlp の配置確認に失敗する
+- **WHEN** yt-dlp の配置確認または argv の構築に失敗する
 - **THEN** 準備段階が失敗として報告され、実行段階は未実行のまま終了する
 
 #### Scenario: 実行段階の失敗
