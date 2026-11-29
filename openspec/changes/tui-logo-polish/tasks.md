@@ -14,8 +14,10 @@
 
 ## 2. ゲートと実機確認
 
-- [x] 2.1 S1 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 153件以上 pass / `openspec validate --all --strict` pass であること — PASS（fmt 0 / warning 0 / unit 153 / validate 7件、4分割ブロック版で再確認）
+- [x] 2.1 S1 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 153件以上 pass / `openspec validate --all --strict` pass であること — PASS（fmt 0 / warning 0 / unit 154 / validate 7件、4分割ブロック＋2セル余白版で再確認）
 - [x] 2.2 実端末で精細なアートと左→右のアニメーション進捗を確認し、結果を task 行へ追記する。verify: 未到達が白で到達済みが色付き、右端まで到達してから遷移すること。ユーザー確認による — PASS（4分割ブロックの字形、白→色の流れ、右端到達後の遷移を確認）
+- [x] 2.3 ロゴ画面でフッター用の3行を予約せず、端末の全行をアートに使用する。verify: `TestBackend` でロゴ画面の最下行に描画があり、下部に空行が残らない unit test が pass すること
+- [x] 2.4 ロゴアートの周囲に上下左右2セルの余白を入れる。verify: `TestBackend` で外周2セルが空白で、3セル目からアートが描画される unit test が pass すること
 
 ## Workflow follow-up
 

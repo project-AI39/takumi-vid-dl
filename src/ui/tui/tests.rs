@@ -204,6 +204,31 @@ mod tui_tests {
     }
 
     #[test]
+    fn logo_keeps_two_cell_margin_on_all_sides() {
+        let backend = TestBackend::new(100, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let state = ProgressState::default();
+        terminal
+            .draw(|frame| render_frame(frame, Screen::Logo, &state, 0, 1.0))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        for x in 0u16..100 {
+            assert_eq!(buffer[(x, 0)].symbol(), " ");
+            assert_eq!(buffer[(x, 1)].symbol(), " ");
+            assert_eq!(buffer[(x, 23)].symbol(), " ");
+            assert_eq!(buffer[(x, 22)].symbol(), " ");
+        }
+        for y in 0u16..24 {
+            assert_eq!(buffer[(0, y)].symbol(), " ");
+            assert_eq!(buffer[(1, y)].symbol(), " ");
+            assert_eq!(buffer[(99, y)].symbol(), " ");
+            assert_eq!(buffer[(98, y)].symbol(), " ");
+        }
+        let has_drawing = (2u16..98).any(|x| buffer[(x, 21)].symbol() != " ");
+        assert!(has_drawing, "logo must draw right up to the inner margin");
+    }
+
+    #[test]
     fn placeholder_screens_hide_runtime_values() {
         let mut state = ProgressState::default();
         state.result = Some(ResultData::default());

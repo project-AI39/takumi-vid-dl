@@ -190,6 +190,17 @@ impl<T: TerminalMode> Drop for Guard<T> {
     }
 }
 
+fn inset(area: Rect, margin: u16) -> Rect {
+    let horizontal = margin.min(area.width / 2);
+    let vertical = margin.min(area.height / 2);
+    Rect::new(
+        area.x + horizontal,
+        area.y + vertical,
+        area.width.saturating_sub(horizontal * 2),
+        area.height.saturating_sub(vertical * 2),
+    )
+}
+
 fn footer_area(area: Rect) -> Rect {
     Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(area)[1]
 }
@@ -232,12 +243,12 @@ pub fn render_frame(
         area,
     );
 
-    let content = Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(area)[0];
     if screen == Screen::Logo {
-        logo::render_logo(frame, content, flow, tick);
+        logo::render_logo(frame, inset(area, 2), flow, tick);
         return;
     }
 
+    let content = Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(area)[0];
     let body = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(content);
     frame.render_widget(
         Paragraph::new(centered_line(
