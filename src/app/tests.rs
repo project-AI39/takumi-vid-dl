@@ -1,8 +1,32 @@
 mod app_tests {
     use std::ffi::OsString;
 
-    use crate::app::download_request;
+    use crate::app::{combine_tui_outcomes, download_request, use_tui_mode};
     use crate::cli::Args;
+
+    #[test]
+    fn bootstrap_failure_decides_tui_exit_code() {
+        let ok = || Ok::<_, anyhow::Error>(());
+        let err = || Err::<(), _>(anyhow::anyhow!("failed"));
+
+        assert!(combine_tui_outcomes(ok(), ok()).is_ok());
+        assert!(combine_tui_outcomes(ok(), err()).is_err());
+        assert!(combine_tui_outcomes(err(), ok()).is_err());
+        assert_eq!(
+            combine_tui_outcomes(err(), err()).unwrap_err().to_string(),
+            "failed"
+        );
+    }
+
+    #[test]
+    fn tui_mode_requires_no_args_and_both_streams_tty() {
+        assert!(use_tui_mode(&Args::default(), true, true));
+        assert!(!use_tui_mode(&Args::default(), false, true));
+        assert!(!use_tui_mode(&Args::default(), true, false));
+        assert!(!use_tui_mode(&Args::default(), false, false));
+        let with_args = Args::parse_from(["https://example.test/v"]);
+        assert!(!use_tui_mode(&with_args, true, true));
+    }
 
     #[test]
     fn no_args_produce_no_download_request() {

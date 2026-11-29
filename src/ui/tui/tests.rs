@@ -1,0 +1,258 @@
+mod tui_tests {
+    use std::cell::Cell;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    use anyhow::{anyhow, Result};
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent};
+    use ratatui::backend::TestBackend;
+    use ratatui::Terminal;
+    use tokio::sync::watch;
+
+    use crate::core::progress::{DownloadDisplay, ProgressState, ResultData, Stage, StageStatus};
+    use crate::ui::tui::{
+        advance_after_bootstrap, event_to_nav, footer_buttons, navigate, render_frame, Guard, Nav,
+        Screen, TerminalMode,
+    };
+
+    fn key(code: KeyCode, modifiers: KeyModifiers) -> Event {
+        Event::Key(KeyEvent::new(code, modifiers))
+    }
+
+    fn click(column: u16, row: u16) -> Event {
+        Event::Mouse(MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    }
+
+    #[test]
+    fn navigate_follows_declared_order() {
+        let mut screen = Screen::Logo;
+        for expected in Screen::ALL.iter().skip(1) {
+            screen = navigate(screen, Nav::Next).unwrap();
+            assert_eq!(screen, *expected);
+        }
+    }
+
+    #[test]
+    fn navigate_goes_back_in_declared_order() {
+        let mut screen = Screen::Run;
+        for expected in Screen::ALL.iter().rev().skip(1) {
+            screen = navigate(screen, Nav::Back).unwrap();
+            assert_eq!(screen, *expected);
+        }
+    }
+
+    #[test]
+    fn navigate_stays_at_boundaries() {
+        assert_eq!(navigate(Screen::Logo, Nav::Back), Some(Screen::Logo));
+        assert_eq!(navigate(Screen::Run, Nav::Next), Some(Screen::Run));
+        assert_eq!(navigate(Screen::Options, Nav::Stay), Some(Screen::Options));
+    }
+
+    #[test]
+    fn navigate_quits_from_any_screen() {
+        for screen in Screen::ALL {
+            assert_eq!(navigate(screen, Nav::Quit), None);
+        }
+    }
+
+    #[test]
+    fn key_events_map_to_navigation() {
+        let buttons = footer_buttons(ratatui::layout::Rect::new(0, 21, 100, 3));
+        assert_eq!(
+            event_to_nav(key(KeyCode::Enter, KeyModifiers::NONE), &buttons),
+            Nav::Next
+        );
+        assert_eq!(
+            event_to_nav(key(KeyCode::Esc, KeyModifiers::NONE), &buttons),
+            Nav::Back
+        );
+        assert_eq!(
+            event_to_nav(key(KeyCode::Char('q'), KeyModifiers::NONE), &buttons),
+            Nav::Quit
+        );
+        assert_eq!(
+            event_to_nav(key(KeyCode::Char('c'), KeyModifiers::CONTROL), &buttons),
+            Nav::Quit
+        );
+        assert_eq!(
+            event_to_nav(key(KeyCode::Char('a'), KeyModifiers::NONE), &buttons),
+            Nav::Stay
+        );
+    }
+
+    #[test]
+    fn mouse_clicks_match_keyboard_navigation() {
+        let buttons = footer_buttons(ratatui::layout::Rect::new(0, 21, 100, 3));
+        for button in &buttons {
+            let point = (button.area.x + 1, button.area.y);
+            assert_eq!(event_to_nav(click(point.0, point.1), &buttons), button.nav);
+        }
+        assert_eq!(event_to_nav(click(0, 0), &buttons), Nav::Stay);
+    }
+
+    #[test]
+    fn bootstrap_completion_advances_logo_only() {
+        let mut state = ProgressState::default();
+        assert_eq!(advance_after_bootstrap(Screen::Logo, &state), Screen::Logo);
+        state.finished = true;
+        assert_eq!(
+            advance_after_bootstrap(Screen::Logo, &state),
+            Screen::Result
+        );
+        assert_eq!(
+            advance_after_bootstrap(Screen::Options, &state),
+            Screen::Options
+        );
+    }
+
+    fn render(screen: Screen, state: &ProgressState, tick: usize) -> String {
+        let backend = TestBackend::new(100, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| render_frame(frame, screen, state, tick))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let width = buffer.area.width as usize;
+        let mut text = String::new();
+        for row in buffer.content().chunks(width) {
+            for cell in row {
+                text.push_str(cell.symbol());
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    #[test]
+    fn all_screens_render_title_footer_and_placeholder() {
+        let state = ProgressState::default();
+        for screen in Screen::ALL {
+            let text = render(screen, &state, 0);
+            assert!(
+                text.contains(screen.title()),
+                "missing title for {screen:?}"
+            );
+            let compact: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
+            assert!(
+                compact.contains("[Enter次へ]"),
+                "missing next button for {screen:?}: {text}"
+            );
+            assert!(
+                compact.contains("[Esc戻る]"),
+                "missing back button for {screen:?}"
+            );
+            assert!(
+                compact.contains("[q終了]"),
+                "missing quit button for {screen:?}"
+            );
+            if screen != Screen::Logo {
+                assert!(
+                    compact.contains("（仮画面）"),
+                    "missing placeholder for {screen:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn placeholder_screens_hide_runtime_values() {
+        let mut state = ProgressState::default();
+        state.result = Some(ResultData::default());
+        state.download = Some(DownloadDisplay {
+            command_lines: vec!["SECRET_COMMAND".to_string()],
+            ..Default::default()
+        });
+        state.set(Stage::VersionCheck, StageStatus::Success);
+        for screen in Screen::ALL.iter().skip(1) {
+            let text = render(*screen, &state, 0);
+            assert!(
+                !text.contains("SECRET_COMMAND"),
+                "leaked data on {screen:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn logo_shows_stage_meter_without_percentage_or_bytes() {
+        let mut state = ProgressState::default();
+        state.set(Stage::OsDetection, StageStatus::Success);
+        state.set(Stage::RuntimeDownload, StageStatus::Running);
+        let text = render(Screen::Logo, &state, 0);
+        assert!(text.contains("TAKUMI VIDEO DOWNLOADER"));
+        assert!(text.contains("▰"));
+        assert!(text.contains("▱"));
+        assert!(text.contains("1/8 stages"));
+        assert!(text.contains("Runtime download"));
+        assert!(!text.contains('%'));
+        assert!(!text.contains("bytes"));
+    }
+
+    #[test]
+    fn result_screen_shows_bootstrap_error() {
+        let mut state = ProgressState::default();
+        state.error = Some("bootstrap failed".to_string());
+        state.finished = true;
+        let text = render(Screen::Result, &state, 0);
+        assert!(text.contains("bootstrap failed"));
+    }
+
+    thread_local! {
+        static ENTERS: Cell<usize> = const { Cell::new(0) };
+        static EXITS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    struct FakeMode;
+
+    impl TerminalMode for FakeMode {
+        fn enter() -> Result<()> {
+            ENTERS.with(|count| count.set(count.get() + 1));
+            Ok(())
+        }
+
+        fn exit() {
+            EXITS.with(|count| count.set(count.get() + 1));
+        }
+    }
+
+    #[test]
+    fn guard_restores_mode_on_normal_exit() {
+        {
+            let _guard = Guard::<FakeMode>::new().unwrap();
+        }
+        assert_eq!(ENTERS.with(Cell::get), 1);
+        assert_eq!(EXITS.with(Cell::get), 1);
+    }
+
+    #[test]
+    fn guard_restores_mode_on_error_exit() {
+        fn failing() -> Result<()> {
+            let _guard = Guard::<FakeMode>::new()?;
+            Err(anyhow!("failed"))
+        }
+        assert!(failing().is_err());
+        assert_eq!(EXITS.with(Cell::get), 1);
+    }
+
+    #[test]
+    fn guard_restores_mode_on_panic() {
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = Guard::<FakeMode>::new().unwrap();
+            panic!("interrupted");
+        }));
+        assert!(result.is_err());
+        assert_eq!(EXITS.with(Cell::get), 1);
+    }
+
+    #[test]
+    fn watch_channel_starts_with_logo_state() {
+        let (_tx, rx) = watch::channel(ProgressState::default());
+        assert_eq!(
+            advance_after_bootstrap(Screen::Logo, &rx.borrow()),
+            Screen::Logo
+        );
+    }
+}
