@@ -22,6 +22,7 @@ use tokio::sync::watch;
 use crate::core::progress::ProgressState;
 
 mod logo;
+mod result;
 #[cfg(test)]
 mod tests;
 
@@ -209,23 +210,26 @@ fn centered_line(text: impl Into<String>, style: Style) -> Line<'static> {
     Span::styled(text.into(), style).into_centered_line()
 }
 
-fn screen_lines(screen: Screen, state: &ProgressState) -> Vec<Line<'static>> {
+fn screen_lines(screen: Screen) -> Vec<Line<'static>> {
     let dim = Style::default().fg(Color::DarkGray);
-    if screen == Screen::Result {
-        let mut lines = vec![centered_line("（仮画面）", dim), Line::from("")];
-        if let Some(error) = &state.error {
-            lines.push(centered_line(
-                error.clone(),
-                Style::default().fg(Color::LightRed),
-            ));
-        }
-        lines
-    } else {
-        vec![
-            centered_line("（仮画面）", dim),
-            Line::from(""),
-            centered_line(screen.title(), Style::default().fg(Color::Gray)),
-        ]
+    vec![
+        centered_line("（仮画面）", dim),
+        Line::from(""),
+        centered_line(screen.title(), Style::default().fg(Color::Gray)),
+    ]
+}
+
+/// 下端の操作ボタンを描画する。結果画面と共通で使用する。
+pub(crate) fn render_buttons(frame: &mut Frame) {
+    let buttons = footer_buttons(footer_area(frame.area()));
+    for button in &buttons {
+        frame.render_widget(
+            Paragraph::new(centered_line(
+                button.label,
+                Style::default().fg(Color::Black).bg(Color::LightMagenta),
+            )),
+            button.area,
+        );
     }
 }
 
@@ -247,6 +251,10 @@ pub fn render_frame(
         logo::render_logo(frame, inset(area, 2), flow, tick);
         return;
     }
+    if screen == Screen::Result {
+        result::render_result(frame, inset(area, 2), state, tick);
+        return;
+    }
 
     let content = Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(area)[0];
     let body = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(content);
@@ -259,18 +267,8 @@ pub fn render_frame(
         )),
         body[0],
     );
-    frame.render_widget(Paragraph::new(screen_lines(screen, state)), body[1]);
-
-    let buttons = footer_buttons(footer_area(area));
-    for button in &buttons {
-        frame.render_widget(
-            Paragraph::new(centered_line(
-                button.label,
-                Style::default().fg(Color::Black).bg(Color::LightMagenta),
-            )),
-            button.area,
-        );
-    }
+    frame.render_widget(Paragraph::new(screen_lines(screen)), body[1]);
+    render_buttons(frame);
 }
 
 /// フル画面 UI のメインループ。bootstrap 状態を監視しながら入力を待つ。

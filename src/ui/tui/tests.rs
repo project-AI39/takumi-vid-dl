@@ -148,10 +148,20 @@ mod tui_tests {
                 assert!(!compact.contains("[q終了]"));
                 continue;
             }
-            assert!(
-                text.contains(screen.title()),
-                "missing title for {screen:?}"
-            );
+            if screen == Screen::Result {
+                assert!(
+                    text.lines()
+                        .take(5)
+                        .any(|line| line.chars().any(|ch| ch != ' ' && !ch.is_whitespace())),
+                    "missing result headline"
+                );
+                assert!(!compact.contains("（仮画面）"));
+            } else {
+                assert!(
+                    text.contains(screen.title()),
+                    "missing title for {screen:?}"
+                );
+            }
             assert!(
                 compact.contains("[Enter次へ]"),
                 "missing next button for {screen:?}: {text}"
@@ -164,10 +174,12 @@ mod tui_tests {
                 compact.contains("[q終了]"),
                 "missing quit button for {screen:?}"
             );
-            assert!(
-                compact.contains("（仮画面）"),
-                "missing placeholder for {screen:?}"
-            );
+            if screen != Screen::Result {
+                assert!(
+                    compact.contains("（仮画面）"),
+                    "missing placeholder for {screen:?}"
+                );
+            }
         }
     }
 

@@ -353,6 +353,18 @@ fn render_glyph(
     tick: usize,
     total_width: u16,
 ) {
+    render_glyph_with(frame, area, glyph, |column| {
+        logo_color(column, flow, tick, total_width)
+    });
+}
+
+/// 色の決め方を差し替えてグリフを描画する。結果画面の見出しにも使用する。
+pub(crate) fn render_glyph_with(
+    frame: &mut Frame,
+    area: Rect,
+    glyph: &[&str],
+    color_at: impl Fn(u16) -> Color,
+) {
     let source_width = glyph.first().map(|row| row.chars().count()).unwrap_or(0);
     let source_height = glyph.len();
     if source_width == 0 || source_height == 0 || area.width == 0 || area.height == 0 {
@@ -380,7 +392,7 @@ fn render_glyph(
                 let style = if bits == 0 {
                     Style::default()
                 } else {
-                    Style::default().fg(logo_color(area.x + cell_x, flow, tick, total_width))
+                    Style::default().fg(color_at(area.x + cell_x))
                 };
                 Span::styled(quadrant(bits).to_string(), style)
             })
