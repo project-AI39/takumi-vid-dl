@@ -152,17 +152,17 @@ URL と yt-dlp 引数から動画ダウンロードを実行し、bootstrap が�
 
 ### Requirement: ダウンロード出力の行表示
 
-システムは bootstrap の最終表示の後に、Command / Download / Result をこの順で出力しなければならない（SHALL）。Command は実行ファイルと全引数を折り返して全文表示し、表示用クローンの認証情報だけを PRIVATE に置き換える（SHALL）。実行用 argv は変更してはならない（SHALL NOT）。Download は yt-dlp の行を解析・保持せずに届き次第追加し、ANSI と bare CR を含めずに最後を改行で終わらせなければならない（SHALL NOT / SHALL）。Result は正常 / 問題あり / エラーのいずれかを表示し、WARNING のみで exit 0 の場合は終了コード 0 を維持しなければならない（SHALL）。
+システムは bootstrap の最終表示の後に、Command / Download / Download Result をこの順で表示しなければならない（SHALL）。TTY では同じ Ratatui パネル内に Command の折り返し全文と最大10描画行の Download、警告／エラーを蓄積する Download Result を描画し、行の到着ごとに再描画する。非 TTY ではパネルを出さず Download の全行を出力する。yt-dlp 由来の ANSI と bare CR は除去し、最後を改行で終わらせる（SHALL NOT / SHALL）。認証情報のマスクと終了コード判定は従来どおりとする（SHALL）。
 
 #### Scenario: TTY での出力
 
 - **WHEN** 端末でダウンロードを実行する
-- **THEN** Command / Download / Result が Summary の後ろにこの順で表示され、yt-dlp の行は bootstrap パネルと混在しない
+- **THEN** Command / Download / Download Result が Summary の後ろにこの順で表示され、yt-dlp の行は同じパネルに統合される
 
 #### Scenario: 非 TTY での出力
 
 - **WHEN** 標準出力をリダイレクトしてダウンロードを実行する
-- **THEN** 通常行として Command / Download / Result が出力され、ANSI と bare CR は含まれない
+- **THEN** 通常行として Command / Download の全行 / Download Result が出力され、ANSI と bare CR は含まれない
 
 #### Scenario: シェルプロンプトの保持
 
@@ -187,17 +187,27 @@ URL と yt-dlp 引数から動画ダウンロードを実行し、bootstrap が�
 #### Scenario: 書き足しによる全ログ表示
 
 - **WHEN** yt-dlp の出力が継続する
-- **THEN** 各行が届き次第そのまま下へ追加され、全ログがメモリに保持されない
+- **THEN** TTY では折り返した描画行が増えるに応じてエリアが伸び、最大10行で打ち止めて古い描画行から捨てられ、非 TTY では元の全行が出力されて失われない
+
+#### Scenario: 長い行の折り返し表示
+
+- **WHEN** yt-dlp の行がパネルの本文幅を超える
+- **THEN** その行は複数行に折り返されて全文表示され、`…` で切り詰められない
 
 #### Scenario: 問題ありの表示
 
 - **WHEN** stderr に WARNING または ERROR が出たが yt-dlp が exit 0 で終わる
-- **THEN** Result に「問題あり」と stderr の行数が表示され、CLI は終了コード 0 で終了する
+- **THEN** Download Result に警告／エラー行が色付きで並び、最後に「問題あり（stderr N行）」が表示され、CLI は終了コード 0 で終了する
 
 #### Scenario: エラーの表示
 
 - **WHEN** yt-dlp が非ゼロで終了する
-- **THEN** Result にエラーと exit code が表示され、CLI は非ゼロで終了する
+- **THEN** Download Result にエラー行が赤で並び、最後にエラーと exit code が表示され、CLI は非ゼロで終了する
+
+#### Scenario: 警告とエラーの蓄積
+
+- **WHEN** Download 中に複数の stderr 行が届く
+- **THEN** Download Result に古い順で最大10描画行まで追加され、最後の行が常に最終ラベルになる
 
 ### Requirement: ダウンロード失敗の報告
 

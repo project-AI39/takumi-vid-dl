@@ -8,7 +8,7 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: コンパクトな進捗画面
 
-システムは起動処理中、1つの Ratatui パネルにバナー、`Progress` / `Result` / `Summary` を表示しなければならない（SHALL）。パネルは白い二重線枠とセクション区切りを持ち、幅 96 文字とターミナルに依存しない独自背景色でカード状に表示しなければならない（SHALL）。全画面描画、raw mode、alternate screen、`Terminal::clear()`、全画面クリア、パーセント表示は使ってはならない（SHALL NOT）。
+システムは起動処理中、1つの Ratatui パネルにバナー、`Progress` / `Result` / `Summary` を表示しなければならない（SHALL）。パネルは白い二重線枠とセクション区切りを持ち、幅 144 文字とターミナルに依存しない独自背景色でカード状に表示しなければならない（SHALL）。全画面描画、raw mode、alternate screen、`Terminal::clear()`、全画面クリアは使ってはならない（SHALL NOT）。パーセント表示は bootstrap の進捗表示に限り禁止し、ダウンロード行のパーセントは `Download` エリアに表示してよい（SHALL NOT / SHALL）。
 
 #### Scenario: 起動直後の表示
 
@@ -32,7 +32,7 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: 取得中の継続的な更新
 
-システムは現在の進捗状態を共有し、UI は状態変化とスピナーフレーム以外でパネルを再描画してはならない（SHALL NOT）。段階の順序は単一の順序管理者が保持し、同期処理は描画を止めない境界で実行しなければならない（SHALL）。バイト進捗とパーセントは表示してはならない（SHALL NOT）。`Result` と `Summary` は bootstrap 完了時に一度だけ状態へ公開しなければならない（SHALL）。
+システムは現在の進捗状態を共有し、bootstrap の段階については状態変化とスピナーフレーム以外でパネルを再描画してはならない（SHALL NOT）。`Download` エリアは yt-dlp の行が届くたびに再描画してよい（SHALL）。段階の順序は単一の順序管理者が保持し、同期処理は描画を止めない境界で実行しなければならない（SHALL）。bootstrap のバイト進捗とパーセントは表示してはならない（SHALL NOT）。`Result` と `Summary` は bootstrap 完了時に一度だけ状態へ公開しなければならない（SHALL）。
 
 #### Scenario: 大きな ZIP の取得
 
@@ -248,22 +248,27 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: ダウンロード表示セクションの追加
 
-システムは bootstrap の Summary が確定した後に、Command / Download / Result の3セクションを同じパネル意匠でこの順に追加しなければならない（SHALL）。追加は書き足しのみとし、既に描画した行を再描画・上書きしてはならない（SHALL NOT）。端末モード変更、全画面描画、alternate screen、`Terminal::clear()` は使ってはならない（SHALL NOT）。bootstrap の8段階集合と Summary の内容は変更してはならない（SHALL NOT）。
+システムは bootstrap の `Summary` に続けて、同じ Ratatui パネル内に `Command` / `Download` / `Download Result` をこの順で追加しなければならない（SHALL）。`Download` は行の増加に応じて最大10描画行まで伸び、古い行から捨てる。`Download Result` は stderr 行を警告／エラーとして最大10描画行まで色付きで蓄積し、最後にラベルを置く。切り詰め、端末モード変更、全画面描画、alternate screen、`Terminal::clear()` は禁止し（SHALL NOT）、bootstrap の `Progress` / `Result` / `Summary` は変更しない（SHALL NOT）。
 
 #### Scenario: Summary の後ろへの追加
 
 - **WHEN** bootstrap が成功してダウンロードが始まる
-- **THEN** 確定した Summary の直下に Command セクションが追加され、続いて Download と Result が表示される
+- **THEN** 同じパネルの Summary 直下に Command セクションが追加され、続いて Download と Download Result が表示される
 
 #### Scenario: 行の到着ごとの書き足し
 
 - **WHEN** yt-dlp の行が1行届く
-- **THEN** Download セクションの末尾にその行が追加され、それより上の行は動かない
+- **THEN** Download の末尾10描画行が更新され、折り返しを合わせて古い描画行から捨てられる
+
+#### Scenario: 長い行の折り返し
+
+- **WHEN** yt-dlp の行が本文幅を超える
+- **THEN** 複数行に折り返されて全文が表示され、`…` による切り詰めは行われない
 
 #### Scenario: 再描画の禁止
 
 - **WHEN** 新しい行が追加される
-- **THEN** bootstrap パネルと既に出力した Download の行は再描画されない
+- **THEN** bootstrap の Progress / Result / Summary は再描画されず、Download エリアのみが更新される
 
 #### Scenario: 端末モードの不変
 
@@ -278,4 +283,9 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: 非 TTY でのセクション表現
 
 - **WHEN** 標準出力が端末ではない
-- **THEN** パネルは出さず、Command / Download / Result が通常行として順に出力される
+- **THEN** パネルは出さず、Command / Download の全行 / Download Result が通常行として順に出力される
+
+#### Scenario: 警告とエラーの蓄積
+
+- **WHEN** stderr 行が届く
+- **THEN** Download Result に古い順で最大10描画行まで追加され、Error は赤、Warning は黄で表示され、最後に状態マーク付きの最終ラベルが残る
