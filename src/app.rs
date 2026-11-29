@@ -5,6 +5,7 @@ use tokio::sync::watch;
 
 use crate::cli;
 use crate::core::layout;
+use crate::core::output::LineSink;
 use crate::core::progress::{EventSink, ProgressEvent, ProgressState, ResultData};
 use crate::startup;
 
@@ -32,10 +33,6 @@ pub async fn run() -> Result<()> {
     let download_workspace = workspace.clone();
     let mut outcome = startup::run(&tx, workspace, state, http::client()).await;
 
-    // bootstrap の最終パネルを確定させてから、download の行出力を始める。
-    drop(tx);
-    ui_task.await.context("ui task failed")??;
-
     if outcome.is_ok() {
         if let Some(request) = download_request(args) {
             let exe = download_workspace
@@ -43,14 +40,14 @@ pub async fn run() -> Result<()> {
                 .ytdlp_exe(download_workspace.platform);
             let argv = video::ytdlp_argv(&request, &download_workspace.paths);
             let command = video::command_display(&exe, &argv);
-            let styled = stdout().is_terminal();
-            let mut lines = ui::DownloadLines::new(stdout(), stderr());
+            let command_lines = ui::wrap_text(&command, ui::render::CONTENT_WIDTH);
+            tx.emit(ProgressEvent::DownloadStarted { command_lines });
 
-            lines.section("Command", styled)?;
-            for wrapped in ui::wrap_text(&command, 92) {
-                lines.text(&wrapped)?;
-            }
-            lines.section("Download", styled)?;
+            let output = if stdout().is_terminal() {
+                DownloadOutput::State(ui::StateLineSink::new(tx.clone()))
+            } else {
+                DownloadOutput::Plain(ui::PlainLineSink::new(stdout(), stderr()))
+            };
 
             let mut ctx = video::DownloadContext {
                 request,
@@ -58,7 +55,7 @@ pub async fn run() -> Result<()> {
             };
             if let Err(error) = phase::run_phase(
                 &mut ctx,
-                &video::DownloadRunner::new(download_workspace, &lines),
+                &video::DownloadRunner::new(download_workspace, &output),
                 &NoopSink,
                 |_| ResultData::default(),
             )
@@ -66,10 +63,13 @@ pub async fn run() -> Result<()> {
             {
                 outcome = Err(error);
             }
-            let label = ui::result_label(lines.stderr_lines(), ctx.last_exit_code);
-            lines.result(&label, styled)?;
+            let label = ui::result_label(output.stderr_lines(), ctx.last_exit_code);
+            tx.emit(ProgressEvent::DownloadFinished { label });
         }
     }
+
+    drop(tx);
+    ui_task.await.context("ui task failed")??;
     outcome
 }
 
@@ -84,6 +84,29 @@ fn download_request(args: cli::Args) -> Option<video::DownloadRequest> {
         wants_ffmpeg_default: args.wants_ffmpeg_default,
         wants_encoding_default: args.wants_encoding_default,
     })
+}
+
+enum DownloadOutput {
+    State(ui::StateLineSink),
+    Plain(ui::PlainLineSink<std::io::Stdout, std::io::Stderr>),
+}
+
+impl DownloadOutput {
+    fn stderr_lines(&self) -> usize {
+        match self {
+            Self::State(sink) => sink.stderr_lines(),
+            Self::Plain(sink) => sink.stderr_lines(),
+        }
+    }
+}
+
+impl LineSink for DownloadOutput {
+    fn line(&self, text: &str, stderr: bool) {
+        match self {
+            Self::State(sink) => sink.line(text, stderr),
+            Self::Plain(sink) => sink.line(text, stderr),
+        }
+    }
 }
 
 struct NoopSink;

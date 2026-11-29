@@ -4,13 +4,15 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 
-use crate::core::progress::{ProgressState, ResultRow, Stage, StageStatus};
+use crate::core::progress::{
+    DownloadDisplay, DownloadIssueLevel, ProgressState, ResultRow, Stage, StageStatus,
+};
 
-const PANEL_WIDTH: u16 = 96;
+const PANEL_WIDTH: u16 = 144;
 const PANEL_BG: Color = Color::Rgb(16, 18, 28);
 const BRIGHT_MAGENTA: Color = Color::Rgb(255, 140, 220);
 const LABEL_WIDTH: usize = 16;
-const CONTENT_WIDTH: usize = (PANEL_WIDTH as usize) - 4;
+pub(crate) const CONTENT_WIDTH: usize = (PANEL_WIDTH as usize) - 4;
 const VALUE_WIDTH: usize = CONTENT_WIDTH - LABEL_WIDTH - 2;
 pub(crate) const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 pub(crate) const VERSION: &str = "v0.1.0";
@@ -66,6 +68,16 @@ fn styled_run(text: &str, style: Style) -> String {
     output
 }
 
+fn is_wide_char(ch: char) -> bool {
+    let code = ch as u32;
+    (0x2e80..=0x9fff).contains(&code)
+        || (0xac00..=0xd7af).contains(&code)
+        || (0xf900..=0xfaff).contains(&code)
+        || (0xfe30..=0xfe6f).contains(&code)
+        || (0xff00..=0xff60).contains(&code)
+        || (0xffe0..=0xffe6).contains(&code)
+}
+
 fn buffer_lines(buffer: &Buffer, area: Rect) -> Vec<String> {
     let mut lines = Vec::with_capacity(area.height as usize);
     for y in area.y..area.bottom() {
@@ -73,15 +85,22 @@ fn buffer_lines(buffer: &Buffer, area: Rect) -> Vec<String> {
         let mut run = String::new();
         let mut current_style = Style::default();
         let mut has_run = false;
+        let mut previous_wide = false;
         for x in area.x..area.right() {
             if let Some(cell) = buffer.cell((x, y)) {
+                let symbol = cell.symbol();
+                if symbol == " " && previous_wide {
+                    previous_wide = false;
+                    continue;
+                }
+                previous_wide = symbol.chars().next().map(is_wide_char).unwrap_or(false);
                 let style = cell.style();
                 if has_run && style != current_style {
                     line.push_str(&styled_run(&run, current_style));
                     run.clear();
                 }
                 current_style = style;
-                run.push_str(cell.symbol());
+                run.push_str(symbol);
                 has_run = true;
             }
         }
@@ -175,6 +194,25 @@ pub(crate) fn panel_height(results: usize, finished: bool) -> u16 {
     (inner + 2) as u16
 }
 
+/// bootstrap の高さにダウンロード3セクション分を足した高さ。
+pub(crate) fn panel_height_with_download(
+    results: usize,
+    finished: bool,
+    download: Option<&DownloadDisplay>,
+) -> u16 {
+    let mut height = panel_height(results, finished) as usize;
+    if let Some(download) = download {
+        height += 1
+            + download.command_lines.len()
+            + 1
+            + download.logs.len()
+            + 1
+            + download.issues.len()
+            + 1;
+    }
+    height as u16
+}
+
 fn apply_background(buffer: &mut Buffer, area: Rect) {
     for y in area.y..area.bottom() {
         for x in area.x..area.right() {
@@ -213,6 +251,34 @@ fn draw_divider(buffer: &mut Buffer, area: Rect, y: u16, label: &str) {
 
 fn render_row(buffer: &mut Buffer, x: u16, y: u16, width: u16, line: Line) {
     Paragraph::new(line).render(Rect::new(x, y, width, 1), buffer);
+}
+
+fn text_line(text: &str, style: Style) -> Line<'static> {
+    Line::from(vec![Span::styled(text.to_string(), style)])
+}
+
+fn download_result_line(label: &str) -> Line<'static> {
+    let (marker, style) = if label.starts_with("エラー") {
+        (
+            "✗",
+            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+        )
+    } else if label.starts_with("問題あり") {
+        (
+            "●",
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        (
+            "●",
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        )
+    };
+    text_line(&format!("{marker} {label}"), style)
 }
 
 fn banner_line() -> Line<'static> {
@@ -322,7 +388,7 @@ pub fn render_panel(state: &ProgressState, frame: usize) -> Vec<String> {
         0,
         0,
         PANEL_WIDTH,
-        panel_height(result_rows.len(), state.finished),
+        panel_height_with_download(result_rows.len(), state.finished, state.download.as_ref()),
     );
     let mut buffer = Buffer::empty(area);
     Block::default()
@@ -368,6 +434,59 @@ pub fn render_panel(state: &ProgressState, frame: usize) -> Vec<String> {
             y,
             content.width,
             summary_line(state),
+        );
+        y += 1;
+    }
+
+    if let Some(download) = &state.download {
+        draw_divider(&mut buffer, area, y, " Command ");
+        y += 1;
+        for line in &download.command_lines {
+            render_row(
+                &mut buffer,
+                content.x,
+                y,
+                content.width,
+                text_line(line, Style::default().fg(BRIGHT_MAGENTA)),
+            );
+            y += 1;
+        }
+
+        draw_divider(&mut buffer, area, y, " Download ");
+        y += 1;
+        for line in &download.logs {
+            render_row(
+                &mut buffer,
+                content.x,
+                y,
+                content.width,
+                text_line(line, Style::default().fg(Color::White)),
+            );
+            y += 1;
+        }
+
+        draw_divider(&mut buffer, area, y, " Download Result ");
+        y += 1;
+        for issue in &download.issues {
+            let style = match issue.level {
+                DownloadIssueLevel::Error => Style::default().fg(Color::Red),
+                DownloadIssueLevel::Warning => Style::default().fg(Color::Yellow),
+            };
+            render_row(
+                &mut buffer,
+                content.x,
+                y,
+                content.width,
+                text_line(&format!("! {}", issue.text), style),
+            );
+            y += 1;
+        }
+        render_row(
+            &mut buffer,
+            content.x,
+            y,
+            content.width,
+            download_result_line(download.result.as_deref().unwrap_or("running")),
         );
     }
 

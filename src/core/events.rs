@@ -16,6 +16,12 @@ pub enum StepRef {
     Download(&'static str),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DownloadIssueLevel {
+    Warning,
+    Error,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Completion {
     Success,
@@ -52,6 +58,20 @@ pub enum ProgressEvent {
     Finished {
         elapsed: Duration,
     },
+    DownloadStarted {
+        command_lines: Vec<String>,
+    },
+    DownloadLine {
+        text: String,
+        stderr: bool,
+    },
+    DownloadIssue {
+        text: String,
+        level: DownloadIssueLevel,
+    },
+    DownloadFinished {
+        label: String,
+    },
 }
 
 /// 実行ごとに変わる値を落とした比較用の形。
@@ -64,6 +84,10 @@ pub enum EventShape {
     PhaseCompleted(Phase),
     Failed(Phase, String),
     Finished,
+    DownloadStarted(Vec<String>),
+    DownloadLine(String, bool),
+    DownloadIssue(String, DownloadIssueLevel),
+    DownloadFinished(String),
 }
 
 impl ProgressEvent {
@@ -78,6 +102,12 @@ impl ProgressEvent {
             Self::PhaseCompleted { phase, .. } => EventShape::PhaseCompleted(*phase),
             Self::Failed { phase, message } => EventShape::Failed(*phase, message.clone()),
             Self::Finished { .. } => EventShape::Finished,
+            Self::DownloadStarted { command_lines } => {
+                EventShape::DownloadStarted(command_lines.clone())
+            }
+            Self::DownloadLine { text, stderr } => EventShape::DownloadLine(text.clone(), *stderr),
+            Self::DownloadIssue { text, level } => EventShape::DownloadIssue(text.clone(), *level),
+            Self::DownloadFinished { label } => EventShape::DownloadFinished(label.clone()),
         }
     }
 }

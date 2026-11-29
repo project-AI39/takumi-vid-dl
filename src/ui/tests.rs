@@ -1,7 +1,9 @@
 use super::*;
-use crate::core::progress::{ResultData, ResultKey};
+use crate::core::progress::{DownloadIssueLevel, ProgressEvent, ResultData, ResultKey};
 use crate::core::result::ResultRow;
-use crate::ui::render::{panel_height, SPINNER, VERSION};
+use crate::ui::render::{
+    panel_height, panel_height_with_download, CONTENT_WIDTH, SPINNER, VERSION,
+};
 use std::time::Duration;
 
 fn strip_ansi(text: &str) -> String {
@@ -59,6 +61,34 @@ fn completed_state() -> ProgressState {
             },
         ],
         elapsed: Duration::from_millis(1200),
+    });
+    state
+}
+
+fn download_state() -> ProgressState {
+    let mut state = completed_state();
+    state.apply(ProgressEvent::DownloadStarted {
+        command_lines: vec![
+            "exe --js-runtimes node:...".into(),
+            "--encoding utf-8 URL".into(),
+        ],
+    });
+    for index in 0..12 {
+        state.apply(ProgressEvent::DownloadLine {
+            text: format!("line{index}"),
+            stderr: false,
+        });
+    }
+    state.apply(ProgressEvent::DownloadIssue {
+        text: "WARNING: test warning".into(),
+        level: DownloadIssueLevel::Warning,
+    });
+    state.apply(ProgressEvent::DownloadIssue {
+        text: "ERROR: test error".into(),
+        level: DownloadIssueLevel::Error,
+    });
+    state.apply(ProgressEvent::DownloadFinished {
+        label: "正常".into(),
     });
     state
 }
@@ -262,32 +292,192 @@ fn result_label_distinguishes_three_states() {
 }
 
 #[test]
-fn download_lines_appends_in_order_and_counts_stderr() {
-    let mut sink = DownloadLines::new(Vec::new(), Vec::new());
-    sink.section("Command", false).unwrap();
-    sink.text("exe --encoding utf-8").unwrap();
-    sink.section("Download", false).unwrap();
-    sink.line("first", false);
+fn plain_sink_writes_all_lines_and_counts_stderr() {
+    let sink = PlainLineSink::new(Vec::new(), Vec::new());
+    for index in 0..12 {
+        sink.line(&format!("line{index}"), false);
+    }
     sink.line("\x1b[33mWARNING: x\x1b[0m", true);
-    sink.result("問題あり（stderr 1行）", false).unwrap();
 
     let out = String::from_utf8(sink.out.borrow().clone()).unwrap();
     let err = String::from_utf8(sink.err.borrow().clone()).unwrap();
-    assert!(out.find("+==== Command ====+").unwrap() < out.find("exe --encoding utf-8").unwrap());
-    assert!(out.find("exe --encoding utf-8").unwrap() < out.find("+==== Download ====+").unwrap());
-    assert!(out.contains("first"));
+    assert_eq!(out.lines().count(), 12);
+    assert!(out.contains("line0"));
+    assert!(out.contains("line11"));
+    assert!(!out.contains('\x1b'));
     assert_eq!(err, "WARNING: x\n");
     assert_eq!(sink.stderr_lines(), 1);
-    assert!(out.contains("問題あり（stderr 1行）"));
-    assert!(!out.contains('\x1b'));
 }
 
 #[test]
-fn download_lines_styled_sections_use_ansi_only_for_headers() {
-    let mut sink = DownloadLines::new(Vec::new(), Vec::new());
-    sink.section("Command", true).unwrap();
-    sink.line("plain line", false);
-    let out = String::from_utf8(sink.out.borrow().clone()).unwrap();
-    assert!(out.contains("\x1b[97m"));
-    assert!(out.contains("plain line"));
+fn panel_width_is_144() {
+    let lines = render_panel(&ProgressState::default(), 0);
+    assert!(lines
+        .iter()
+        .all(|line| crate::ui::strip_ansi(line).chars().count() == 144));
+}
+
+#[test]
+fn state_sink_wraps_long_lines_and_counts_stderr_once() {
+    let (tx, _rx) = watch::channel(ProgressState::default());
+    tx.emit(ProgressEvent::DownloadStarted {
+        command_lines: Vec::new(),
+    });
+    let sink = StateLineSink::new(tx.clone());
+    let long = "x".repeat(CONTENT_WIDTH + 5);
+    sink.line(&long, true);
+
+    let state = tx.borrow();
+    let download = state.download.as_ref().unwrap();
+    assert_eq!(download.stderr_lines, 1);
+    assert_eq!(download.logs.len(), 2);
+    let joined: String = download
+        .logs
+        .iter()
+        .filter(|line| !line.is_empty())
+        .cloned()
+        .collect();
+    assert_eq!(joined, long);
+}
+
+#[test]
+fn state_sink_pushes_lines_into_state() {
+    let (tx, _rx) = watch::channel(ProgressState::default());
+    tx.emit(ProgressEvent::DownloadStarted {
+        command_lines: vec!["exe".into()],
+    });
+    let sink = StateLineSink::new(tx.clone());
+    sink.line("\x1b[31mERROR: x\x1b[0m", true);
+
+    let state = tx.borrow();
+    let download = state.download.as_ref().unwrap();
+    assert_eq!(download.logs.len(), 1);
+    assert_eq!(download.logs[0], "ERROR: x");
+    assert_eq!(download.stderr_lines, 1);
+}
+
+#[test]
+fn render_panel_includes_download_sections() {
+    let state = download_state();
+    let lines = render_panel(&state, 0);
+    let text = crate::ui::strip_ansi(&lines.join("\n"));
+    assert_eq!(text.matches("Command").count(), 1);
+    assert_eq!(text.matches("Download").count(), 2);
+    assert_eq!(text.matches("Result").count(), 2);
+    assert!(text.contains("● 正常"), "{text}");
+    assert!(text.contains("line2"));
+    assert!(text.contains("line11"));
+    assert!(!text.contains("line0"));
+}
+
+#[test]
+fn render_panel_keeps_ten_log_rows() {
+    let state = download_state();
+    let lines = render_panel(&state, 0);
+    let text = crate::ui::strip_ansi(&lines.join("\n"));
+    let all: Vec<&str> = text.lines().collect();
+    let download = all
+        .iter()
+        .position(|line| line.contains("Download"))
+        .unwrap();
+    let result = all
+        .iter()
+        .skip(download + 1)
+        .position(|line| line.contains("Result"))
+        .unwrap()
+        + download
+        + 1;
+    assert_eq!(result - download - 1, 10);
+}
+
+#[test]
+fn render_panel_grows_with_log_lines_until_ten() {
+    let mut state = completed_state();
+    state.apply(ProgressEvent::DownloadStarted {
+        command_lines: Vec::new(),
+    });
+    for index in 0..3 {
+        state.apply(ProgressEvent::DownloadLine {
+            text: format!("l{index}"),
+            stderr: false,
+        });
+    }
+    let height3 = panel_height_with_download(6, true, state.download.as_ref());
+    for index in 3..12 {
+        state.apply(ProgressEvent::DownloadLine {
+            text: format!("l{index}"),
+            stderr: false,
+        });
+    }
+    let height10 = panel_height_with_download(6, true, state.download.as_ref());
+    assert_eq!(height10 - height3, 7);
+    assert_eq!(state.download.as_ref().unwrap().logs.len(), 10);
+}
+
+#[test]
+fn render_panel_shows_download_issues_with_colors() {
+    let state = download_state();
+    let joined = render_panel(&state, 0).join("\n");
+    assert!(joined.contains("Download Result"));
+    assert!(joined.contains("! ERROR: test error"));
+    assert!(joined.contains("! WARNING: test warning"));
+    assert!(joined.contains("\x1b[91m"));
+    assert!(joined.contains("\x1b[93m"));
+}
+
+#[test]
+fn download_result_has_status_marker() {
+    let state = download_state();
+    let joined = render_panel(&state, 0).join("\n");
+    assert!(joined.contains("● 正常"));
+
+    let mut error_state = state;
+    if let Some(download) = &mut error_state.download {
+        download.result = Some("エラー（exit code 2）".into());
+    }
+    let joined = render_panel(&error_state, 0).join("\n");
+    assert!(joined.contains("✗ エラー（exit code 2）"));
+}
+
+#[test]
+fn panel_height_with_download_counts_sections() {
+    let state = download_state();
+    assert_eq!(
+        panel_height_with_download(6, true, None),
+        panel_height(6, true)
+    );
+    let display = state.download.as_ref().unwrap();
+    assert_eq!(
+        panel_height_with_download(6, true, Some(display)),
+        (panel_height(6, true) as usize
+            + 1
+            + display.command_lines.len()
+            + 1
+            + display.logs.len()
+            + 1
+            + display.issues.len()
+            + 1) as u16
+    );
+}
+
+#[test]
+fn panel_writer_download_redraw_keeps_height() {
+    let state = download_state();
+    let mut updated = state.clone();
+    updated.apply(ProgressEvent::DownloadLine {
+        text: "extra line".into(),
+        stderr: false,
+    });
+    let first = render_panel(&state, 0);
+    let second = render_panel(&updated, 0);
+    assert_eq!(first.len(), second.len());
+
+    let mut buffer = Vec::new();
+    {
+        let mut writer = PanelWriter::new(&mut buffer);
+        writer.draw(&first).unwrap();
+        writer.draw(&second).unwrap();
+    }
+    let output = String::from_utf8(buffer).unwrap();
+    assert!(output.contains(&format!("\x1b[{}A", first.len())));
 }

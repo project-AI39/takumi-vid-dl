@@ -6,7 +6,8 @@ use crate::core::layout::{
     detect, from_os_arch, runtime_asset, ytdlp_asset, Platform, RuntimePaths,
 };
 use crate::core::progress::{
-    Completion, Phase, ProgressEvent, ProgressState, Stage, StageStatus, StepRef,
+    Completion, DownloadIssueLevel, EventShape, Phase, ProgressEvent, ProgressState, Stage,
+    StageStatus, StepRef,
 };
 use crate::core::result::{ResultData, ResultKey, ResultRow};
 use crate::core::state::{mark_checked, mark_updated, needs_check, Component, State};
@@ -557,5 +558,96 @@ mod progress_tests {
             .stages
             .iter()
             .all(|(_, status)| *status != StageStatus::Pending));
+    }
+
+    #[test]
+    fn download_event_shapes_follow_command_line_result_order() {
+        let events = vec![
+            ProgressEvent::DownloadStarted {
+                command_lines: vec!["exe".into()],
+            },
+            ProgressEvent::DownloadLine {
+                text: "line".into(),
+                stderr: false,
+            },
+            ProgressEvent::DownloadFinished {
+                label: "正常".into(),
+            },
+        ];
+        let shapes: Vec<EventShape> = events.iter().map(ProgressEvent::shape).collect();
+        assert_eq!(
+            shapes,
+            vec![
+                EventShape::DownloadStarted(vec!["exe".into()]),
+                EventShape::DownloadLine("line".into(), false),
+                EventShape::DownloadFinished("正常".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn download_events_keep_last_ten_lines_and_stderr_count() {
+        let mut state = ProgressState::default();
+        state.apply(ProgressEvent::DownloadStarted {
+            command_lines: vec!["exe --encoding utf-8".into()],
+        });
+        let display = state.download.as_ref().unwrap();
+        assert_eq!(display.command_lines, ["exe --encoding utf-8"]);
+        assert!(display.logs.is_empty());
+
+        for index in 0..12 {
+            state.apply(ProgressEvent::DownloadLine {
+                text: format!("line{index}"),
+                stderr: index == 11,
+            });
+        }
+        let display = state.download.as_ref().unwrap();
+        assert_eq!(display.logs.len(), 10);
+        assert_eq!(display.logs[0], "line2");
+        assert_eq!(display.logs[9], "line11");
+        assert_eq!(display.stderr_lines, 1);
+
+        state.apply(ProgressEvent::DownloadFinished {
+            label: "正常".into(),
+        });
+        assert_eq!(
+            state.download.as_ref().unwrap().result.as_deref(),
+            Some("正常")
+        );
+    }
+
+    #[test]
+    fn download_issues_keep_last_ten() {
+        let mut state = ProgressState::default();
+        state.apply(ProgressEvent::DownloadStarted {
+            command_lines: Vec::new(),
+        });
+        for index in 0..12 {
+            state.apply(ProgressEvent::DownloadIssue {
+                text: format!("issue{index}"),
+                level: if index % 2 == 0 {
+                    DownloadIssueLevel::Warning
+                } else {
+                    DownloadIssueLevel::Error
+                },
+            });
+        }
+        let download = state.download.as_ref().unwrap();
+        assert_eq!(download.issues.len(), 10);
+        assert_eq!(download.issues[0].text, "issue2");
+        assert_eq!(download.issues[9].text, "issue11");
+    }
+
+    #[test]
+    fn download_events_without_start_are_ignored() {
+        let mut state = ProgressState::default();
+        state.apply(ProgressEvent::DownloadLine {
+            text: "x".into(),
+            stderr: true,
+        });
+        state.apply(ProgressEvent::DownloadFinished {
+            label: "正常".into(),
+        });
+        assert!(state.download.is_none());
     }
 }

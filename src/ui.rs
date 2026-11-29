@@ -6,7 +6,9 @@ use anyhow::Result;
 use tokio::sync::watch;
 
 use crate::core::output::LineSink;
-use crate::core::progress::{ProgressState, Stage, StageStatus};
+use crate::core::progress::{
+    DownloadIssueLevel, EventSink, ProgressEvent, ProgressState, Stage, StageStatus,
+};
 pub mod render;
 pub use render::*;
 
@@ -94,30 +96,60 @@ pub fn result_label(stderr_lines: usize, exit_code: Option<i32>) -> String {
     }
 }
 
-fn section_title(title: &str, styled: bool) -> String {
-    if styled {
-        format!("\x1b[97m+==== {title} ====+\x1b[0m")
-    } else {
-        format!("+==== {title} ====+")
+/// TTY 用: yt-dlp の行を状態へ push し、UI task に再描画させる。
+pub struct StateLineSink {
+    tx: watch::Sender<ProgressState>,
+    stderr_lines: Cell<usize>,
+}
+
+impl StateLineSink {
+    pub fn new(tx: watch::Sender<ProgressState>) -> Self {
+        Self {
+            tx,
+            stderr_lines: Cell::new(0),
+        }
+    }
+
+    pub fn stderr_lines(&self) -> usize {
+        self.stderr_lines.get()
     }
 }
 
-fn section_end(styled: bool) -> &'static str {
-    if styled {
-        "\x1b[97m+--------------------+\x1b[0m"
-    } else {
-        "+--------------------+"
+impl LineSink for StateLineSink {
+    fn line(&self, text: &str, stderr: bool) {
+        let clean = strip_ansi(text);
+        if stderr {
+            self.stderr_lines.set(self.stderr_lines.get() + 1);
+        }
+        let level = if clean.starts_with("ERROR:") {
+            DownloadIssueLevel::Error
+        } else {
+            DownloadIssueLevel::Warning
+        };
+        for (index, row) in wrap_text(&clean, crate::ui::render::CONTENT_WIDTH)
+            .into_iter()
+            .enumerate()
+        {
+            self.tx.emit(ProgressEvent::DownloadLine {
+                text: row.clone(),
+                stderr: stderr && index == 0,
+            });
+            if stderr {
+                self.tx
+                    .emit(ProgressEvent::DownloadIssue { text: row, level });
+            }
+        }
     }
 }
 
-/// yt-dlp の行を書き足しで表示し、stderr の行数を数える本番実装。
-pub struct DownloadLines<W: Write, E: Write> {
+/// 非 TTY 用: yt-dlp の行を全て通常行として直接出力する。
+pub struct PlainLineSink<W: Write, E: Write> {
     out: RefCell<W>,
     err: RefCell<E>,
     stderr_lines: Cell<usize>,
 }
 
-impl<W: Write, E: Write> DownloadLines<W, E> {
+impl<W: Write, E: Write> PlainLineSink<W, E> {
     pub fn new(out: W, err: E) -> Self {
         Self {
             out: RefCell::new(out),
@@ -129,26 +161,9 @@ impl<W: Write, E: Write> DownloadLines<W, E> {
     pub fn stderr_lines(&self) -> usize {
         self.stderr_lines.get()
     }
-
-    pub fn section(&mut self, title: &str, styled: bool) -> Result<()> {
-        writeln!(self.out.borrow_mut(), "{}", section_title(title, styled))?;
-        Ok(())
-    }
-
-    pub fn text(&mut self, text: &str) -> Result<()> {
-        writeln!(self.out.borrow_mut(), "{text}")?;
-        Ok(())
-    }
-
-    pub fn result(&mut self, label: &str, styled: bool) -> Result<()> {
-        self.section("Result", styled)?;
-        self.text(label)?;
-        writeln!(self.out.borrow_mut(), "{}", section_end(styled))?;
-        Ok(())
-    }
 }
 
-impl<W: Write, E: Write> LineSink for DownloadLines<W, E> {
+impl<W: Write, E: Write> LineSink for PlainLineSink<W, E> {
     fn line(&self, text: &str, stderr: bool) {
         let clean = strip_ansi(text);
         if stderr {
@@ -241,6 +256,7 @@ async fn run_panel<W: Write>(
 
 async fn run_plain(rx: &mut watch::Receiver<ProgressState>) -> Result<()> {
     let mut printed = vec![false; Stage::ALL.len()];
+    let mut download_command_printed = false;
     loop {
         let snapshot = {
             let state = rx.borrow_and_update();
@@ -260,7 +276,22 @@ async fn run_plain(rx: &mut watch::Receiver<ProgressState>) -> Result<()> {
                     _ => {}
                 }
             }
-            (state.error.clone(), state.result.clone())
+            if !download_command_printed {
+                if let Some(download) = &state.download {
+                    for line in &download.command_lines {
+                        println!("{line}");
+                    }
+                    download_command_printed = true;
+                }
+            }
+            (
+                state.error.clone(),
+                state.result.clone(),
+                state
+                    .download
+                    .as_ref()
+                    .and_then(|download| download.result.clone()),
+            )
         };
 
         if rx.changed().await.is_err() {
@@ -270,6 +301,9 @@ async fn run_plain(rx: &mut watch::Receiver<ProgressState>) -> Result<()> {
                 for row in result.rows {
                     println!("{}", row.cli_line());
                 }
+            }
+            if let Some(label) = snapshot.2 {
+                println!("{label}");
             }
             break;
         }
