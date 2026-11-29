@@ -62,12 +62,12 @@ takumi-vid-dl --encoding cp932 <URL>
 
 ### ダウンロード時の表示
 
-bootstrap の `Summary` の後ろに、次の3セクションをこの順で表示します。
+TTY では bootstrap と同じ ratatui パネルの `Summary` の後ろに、次の3セクションをこの順で表示します。非 TTY ではパネルを出さず、同じ内容を通常行として出力します。
 
 | セクション | 内容 |
 |---|---|
 | `Command` | 実際に起動する yt-dlp の実行ファイルと全引数。内部で追加した既定値も含めて折り返し全文表示します |
-| `Download` | yt-dlp の行を解析せず、届き次第そのまま書き足します。全ログはメモリに保持しません |
+| `Download` | yt-dlp の行を解析せず、末尾10行だけをパネル内で更新します。10行を超えると古い行から捨てられます。非 TTY では全行を出力します |
 | `Result` | `正常` / `問題あり（stderr N行）` / `エラー（exit code N）` |
 
 `Command` では `-u` / `-p` / `--username` / `--password` / `--video-password` / `--ap-username` / `--ap-password` と、それらの `=` 付き・短縮連結形（`-u=VALUE` / `-pVALUE` など）の値だけを `PRIVATE` に置き換えます。実際に yt-dlp へ渡す引数は変更されません。シェルに入力した時点のエコーは隠せないので、秘密はコマンドライン引数に書かないでください。`--headers` / `--add-headers` は yt-dlp に合わせて全文表示されます。
