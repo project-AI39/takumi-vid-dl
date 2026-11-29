@@ -16,7 +16,7 @@ pub(crate) const CONTENT_WIDTH: usize = (PANEL_WIDTH as usize) - 4;
 const VALUE_WIDTH: usize = CONTENT_WIDTH - LABEL_WIDTH - 2;
 pub(crate) const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 pub(crate) const VERSION: &str = "v0.1.0";
-const TAGLINE: &str = "portable runtime bootstrap";
+const TAGLINE: &str = "portable video downloader";
 fn ansi_color(style: Style) -> Option<String> {
     let code = match style.fg {
         Some(Color::Rgb(r, g, b)) => return Some(format!("\x1b[38;2;{r};{g};{b}m")),
@@ -405,7 +405,7 @@ pub fn render_panel(state: &ProgressState, frame: usize) -> Vec<String> {
 
     render_row(&mut buffer, content.x, y, content.width, banner_line());
     y += 1;
-    draw_divider(&mut buffer, area, y, " Progress ");
+    draw_divider(&mut buffer, area, y, " Bootstrap ");
     y += 1;
 
     for (stage, status) in &state.stages {
@@ -420,13 +420,13 @@ pub fn render_panel(state: &ProgressState, frame: usize) -> Vec<String> {
     }
 
     if state.finished {
-        draw_divider(&mut buffer, area, y, " Result ");
+        draw_divider(&mut buffer, area, y, " Runtime ");
         y += 1;
         for row in result_rows {
             render_row(&mut buffer, content.x, y, content.width, result_line(row));
             y += 1;
         }
-        draw_divider(&mut buffer, area, y, " Summary ");
+        draw_divider(&mut buffer, area, y, " Status ");
         y += 1;
         render_row(
             &mut buffer,
@@ -439,7 +439,7 @@ pub fn render_panel(state: &ProgressState, frame: usize) -> Vec<String> {
     }
 
     if let Some(download) = &state.download {
-        draw_divider(&mut buffer, area, y, " Command ");
+        draw_divider(&mut buffer, area, y, " yt-dlp Command ");
         y += 1;
         for line in &download.command_lines {
             render_row(
@@ -452,7 +452,7 @@ pub fn render_panel(state: &ProgressState, frame: usize) -> Vec<String> {
             y += 1;
         }
 
-        draw_divider(&mut buffer, area, y, " Download ");
+        draw_divider(&mut buffer, area, y, " yt-dlp Output ");
         y += 1;
         for line in &download.logs {
             render_row(
@@ -465,7 +465,7 @@ pub fn render_panel(state: &ProgressState, frame: usize) -> Vec<String> {
             y += 1;
         }
 
-        draw_divider(&mut buffer, area, y, " Download Result ");
+        draw_divider(&mut buffer, area, y, " Download Status ");
         y += 1;
         for issue in &download.issues {
             let style = match issue.level {

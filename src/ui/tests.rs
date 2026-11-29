@@ -155,9 +155,9 @@ fn unified_panel_has_progress_result_and_summary() {
     let text = strip_ansi(&lines.join("\n"));
     assert_eq!(lines.len(), panel_height(6, true) as usize);
     for expected in [
-        "Progress",
-        "Result",
-        "Summary",
+        "Bootstrap",
+        "Runtime",
+        "Status",
         "Platform",
         "Runtime",
         "Node.js",
@@ -174,7 +174,7 @@ fn unified_panel_has_progress_result_and_summary() {
 #[test]
 fn dashboard_has_banner_summary_and_status_badges() {
     let text = strip_ansi(&render_panel(&completed_state(), 0).join("\n"));
-    assert!(text.contains("portable runtime bootstrap"));
+    assert!(text.contains("portable video downloader"));
     assert!(text.contains(VERSION));
     assert!(text.contains("READY"));
     assert!(text.contains("8/8 stages"));
@@ -361,9 +361,12 @@ fn render_panel_includes_download_sections() {
     let state = download_state();
     let lines = render_panel(&state, 0);
     let text = crate::ui::strip_ansi(&lines.join("\n"));
-    assert_eq!(text.matches("Command").count(), 1);
-    assert_eq!(text.matches("Download").count(), 2);
-    assert_eq!(text.matches("Result").count(), 2);
+    assert!(text.contains("yt-dlp Command"));
+    assert!(text.contains("yt-dlp Output"));
+    assert!(text.contains("Download Status"));
+    assert!(text.contains("Bootstrap"));
+    assert!(text.contains("Runtime"));
+    assert!(text.contains("Status"));
     assert!(text.contains("● 正常"), "{text}");
     assert!(text.contains("line2"));
     assert!(text.contains("line11"));
@@ -378,12 +381,12 @@ fn render_panel_keeps_ten_log_rows() {
     let all: Vec<&str> = text.lines().collect();
     let download = all
         .iter()
-        .position(|line| line.contains("Download"))
+        .position(|line| line.contains("yt-dlp Output"))
         .unwrap();
     let result = all
         .iter()
         .skip(download + 1)
-        .position(|line| line.contains("Result"))
+        .position(|line| line.contains("Download Status"))
         .unwrap()
         + download
         + 1;
@@ -418,7 +421,7 @@ fn render_panel_grows_with_log_lines_until_ten() {
 fn render_panel_shows_download_issues_with_colors() {
     let state = download_state();
     let joined = render_panel(&state, 0).join("\n");
-    assert!(joined.contains("Download Result"));
+    assert!(joined.contains("Download Status"));
     assert!(joined.contains("! ERROR: test error"));
     assert!(joined.contains("! WARNING: test warning"));
     assert!(joined.contains("\x1b[91m"));
