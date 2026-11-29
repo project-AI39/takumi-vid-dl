@@ -8,12 +8,12 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: コンパクトな進捗画面
 
-システムは起動処理中、1つの Ratatui パネルにバナー、`Progress` / `Result` / `Summary` を表示しなければならない（SHALL）。パネルは白い二重線枠とセクション区切りを持ち、幅 144 文字とターミナルに依存しない独自背景色でカード状に表示しなければならない（SHALL）。全画面描画、raw mode、alternate screen、`Terminal::clear()`、全画面クリアは使ってはならない（SHALL NOT）。パーセント表示は bootstrap の進捗表示に限り禁止し、ダウンロード行のパーセントは `Download` エリアに表示してよい（SHALL NOT / SHALL）。
+システムは起動処理中、1つの Ratatui パネルにバナー、`Bootstrap` / `Runtime` / `Status` を表示しなければならない（SHALL）。パネルは白い二重線枠とセクション区切りを持ち、幅 144 文字とターミナルに依存しない独自背景色でカード状に表示しなければならない（SHALL）。全画面描画、raw mode、alternate screen、`Terminal::clear()`、全画面クリアは使ってはならない（SHALL NOT）。パーセント表示は bootstrap の進捗表示に限り禁止し、ダウンロード行のパーセントは `yt-dlp Output` エリアに表示してよい（SHALL NOT / SHALL）。
 
 #### Scenario: 起動直後の表示
 
 - **WHEN** CLI を引数なしで起動する
-- **THEN** 実行開始行は残ったまま、その下にバナーと `Progress` セクションを持つパネルが表示される
+- **THEN** 実行開始行は残ったまま、その下にバナーと `Bootstrap` セクションを持つパネルが表示される
 
 #### Scenario: バナー
 
@@ -32,7 +32,7 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: 取得中の継続的な更新
 
-システムは現在の進捗状態を共有し、bootstrap の段階については状態変化とスピナーフレーム以外でパネルを再描画してはならない（SHALL NOT）。`Download` エリアは yt-dlp の行が届くたびに再描画してよい（SHALL）。段階の順序は単一の順序管理者が保持し、同期処理は描画を止めない境界で実行しなければならない（SHALL）。bootstrap のバイト進捗とパーセントは表示してはならない（SHALL NOT）。`Result` と `Summary` は bootstrap 完了時に一度だけ状態へ公開しなければならない（SHALL）。
+システムは現在の進捗状態を共有し、bootstrap の段階については状態変化とスピナーフレーム以外でパネルを再描画してはならない（SHALL NOT）。`yt-dlp Output` エリアは yt-dlp の行が届くたびに再描画してよい（SHALL）。段階の順序は単一の順序管理者が保持し、同期処理は描画を止めない境界で実行しなければならない（SHALL）。bootstrap のバイト進捗とパーセントは表示してはならない（SHALL NOT）。`Runtime` と `Status` は bootstrap 完了時に一度だけ状態へ公開しなければならない（SHALL）。
 
 #### Scenario: 大きな ZIP の取得
 
@@ -71,22 +71,22 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: 状態と結果の表示
 
-システムは各段階について、未着手・実行中・成功・失敗・スキップを `Progress` セクションで区別して表示しなければならない（SHALL）。失敗時は段階名と理由をパネル内に表示する。`Result` セクションは platform、runtime directory、Node.js、FFmpeg、ffprobe、yt-dlp の値をラベル付きで表示しなければならない（SHALL）。長い値はパネル幅に収まるよう整形してよい。FFmpeg / ffprobe の値は ` Copyright` 以降を省いて表示しなければならない（SHALL）。`Summary` は成功時には `READY`、失敗時には `FAILED` を表示し、段階数・スキップ数・経過時間を表示しなければならない（SHALL）。完了段階数は段階集合から算出し、表示行数を超えてはならない（SHALL NOT）。失敗時に未実行の段階は `wait` ではなく未実行として表示し、完了段階数に算入してはならない（SHALL NOT）。失敗時も `Result` には取得済みの値を表示しなければならない（SHALL）。
+システムは各段階について、未着手・実行中・成功・失敗・スキップを `Bootstrap` セクションで区別して表示しなければならない（SHALL）。失敗時は段階名と理由をパネル内に表示する。`Runtime` セクションは platform、runtime directory、Node.js、FFmpeg、ffprobe、yt-dlp の値をラベル付きで表示しなければならない（SHALL）。長い値はパネル幅に収まるよう整形してよい。FFmpeg / ffprobe の値は ` Copyright` 以降を省いて表示しなければならない（SHALL）。`Status` は成功時には `READY`、失敗時には `FAILED` を表示し、段階数・スキップ数・経過時間を表示しなければならない（SHALL）。完了段階数は段階集合から算出し、表示行数を超えてはならない（SHALL NOT）。失敗時に未実行の段階は `wait` ではなく未実行として表示し、完了段階数に算入してはならない（SHALL NOT）。失敗時も `Runtime` には取得済みの値を表示しなければならない（SHALL）。
 
 #### Scenario: yt-dlp 取得の失敗
 
 - **WHEN** yt-dlp の取得が失敗する
-- **THEN** パネル内の yt-dlp 段階が失敗状態になり、理由が表示され、`Summary` が `FAILED` になる
+- **THEN** パネル内の yt-dlp 段階が失敗状態になり、理由が表示され、`Status` が `FAILED` になる
 
 #### Scenario: スキップされた段階
 
 - **WHEN** runtime と yt-dlp が最新のためダウンロード段階が実行されない
-- **THEN** それらの段階は実行時に `skip` 状態となり、`Summary` の完了段階数に算入される
+- **THEN** それらの段階は実行時に `skip` 状態となり、`Status` の完了段階数に算入される
 
 #### Scenario: 完了段階数の整合
 
 - **WHEN** 全段階が完了する
-- **THEN** `Summary` の分母は段階集合の件数と一致し、表示されない段階が加算されない
+- **THEN** `Status` の分母は段階集合の件数と一致し、表示されない段階が加算されない
 
 #### Scenario: 失敗時の未実行段階
 
@@ -96,16 +96,16 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: 失敗時の部分 Result
 
 - **WHEN** 失敗するまでに platform や version 行が取得できている
-- **THEN** 確定したパネルの `Result` セクションに取得済みの値が改行付きで表示される
+- **THEN** 確定したパネルの `Runtime` セクションに取得済みの値が改行付きで表示される
 
 #### Scenario: 最終行の出力
 
 - **WHEN** bootstrap とバージョン確認が成功する
-- **THEN** 確定したパネルの `Result` セクションに各値が改行付きで表示される
+- **THEN** 確定したパネルの `Runtime` セクションに各値が改行付きで表示される
 
 ### Requirement: 終了時の端末復元
 
-システムは起動処理中に端末モードを変更してはならない（SHALL NOT）。完了時は最終状態を確認し、スピナーを確定記号へ置き換えてから、`Result` と `Summary` を含む最終パネルを1回描画しなければならない（SHALL）。エラーが発生した場合も完了状態を公開し、UI を終了させなければならない（SHALL）。失敗時は fail-fast を維持し、後続段階を実行せずに一時成果物を削除しなければならない（SHALL）。最後の出力を改行で終わらせ、シェルプロンプトが出力と連結してはならない（SHALL NOT）。実行開始行とシェルプロンプトを消去または上書きしてはならない（SHALL NOT）。
+システムは起動処理中に端末モードを変更してはならない（SHALL NOT）。完了時は最終状態を確認し、スピナーを確定記号へ置き換えてから、`Runtime` と `Status` を含む最終パネルを1回描画しなければならない（SHALL）。エラーが発生した場合も完了状態を公開し、UI を終了させなければならない（SHALL）。失敗時は fail-fast を維持し、後続段階を実行せずに一時成果物を削除しなければならない（SHALL）。最後の出力を改行で終わらせ、シェルプロンプトが出力と連結してはならない（SHALL NOT）。実行開始行とシェルプロンプトを消去または上書きしてはならない（SHALL NOT）。
 
 #### Scenario: 完了状態の公開
 
@@ -115,7 +115,7 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: 正常終了後
 
 - **WHEN** bootstrap とバージョン確認が成功する
-- **THEN** スピナーは残らず、バナー・`Progress`・`Result`・`Summary` を含む確定パネルが表示される
+- **THEN** スピナーは残らず、バナー・`Bootstrap`・`Runtime`・`Status` を含む確定パネルが表示される
 
 #### Scenario: エラー終了後
 
@@ -144,7 +144,7 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: ダッシュボード風の視覚デザイン
 
-システムは暗いパネル背景に対して、白の二重線枠と明るいゴールドの見出し、明るいグリーンの成功、明るいイエローの実行中、明るいレッドの失敗、明るいグレーの補助情報を使い、コントラストを確保しなければならない（SHALL）。白い枠線に対して、値とガイド記号は 24bit の明るいマゼンタ `\x1b[38;2;255;140;220m` で示し、白とマゼンタの階層を保たなければならない（SHALL）。成功・失敗・待機・完了はそれぞれ `✓` / `✗` / `·` / `●` で示し、実行中は braille スピナー `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` を使わなければならない（SHALL）。ステータスバッジは背景色付きで表示し、`Progress` 行の左にはアクセント縞 `▎`、Result 行にはガイド記号 `→ ` を付けなければならない（SHALL）。`Summary` には `▰` / `▱` の段階メーターを表示しなければならない（SHALL）。1文字幅の記号と UTF-8 規格内のボックスドローイング文字のみを使い、それ以外の独自グリフは使ってはならない（SHALL NOT）。
+システムは暗いパネル背景に対して、白の二重線枠と明るいゴールドの見出し、明るいグリーンの成功、明るいイエローの実行中、明るいレッドの失敗、明るいグレーの補助情報を使い、コントラストを確保しなければならない（SHALL）。白い枠線に対して、値とガイド記号は 24bit の明るいマゼンタ `\x1b[38;2;255;140;220m` で示し、白とマゼンタの階層を保たなければならない（SHALL）。成功・失敗・待機・完了はそれぞれ `✓` / `✗` / `·` / `●` で示し、実行中は braille スピナー `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` を使わなければならない（SHALL）。ステータスバッジは背景色付きで表示し、`Bootstrap` 行の左にはアクセント縞 `▎`、Runtime 行にはガイド記号 `→ ` を付けなければならない（SHALL）。`Status` には `▰` / `▱` の段階メーターを表示しなければならない（SHALL）。1文字幅の記号と UTF-8 規格内のボックスドローイング文字のみを使い、それ以外の独自グリフは使ってはならない（SHALL NOT）。
 
 #### Scenario: 段階の状態表示
 
@@ -164,7 +164,7 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: バッジとメーター
 
 - **WHEN** 段階が完了する
-- **THEN** バッジが背景色付きで表示され、Summary の段階メーターが完了数だけ埋まる
+- **THEN** バッジが背景色付きで表示され、Status の段階メーターが完了数だけ埋まる
 
 ### Requirement: 段階状態の単一情報源
 
@@ -178,7 +178,7 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: 未登録の段階
 
 - **WHEN** 定義にない段階名が処理側で発生する
-- **THEN** UI はその段階を表示せず、Summary の分母にも加えない
+- **THEN** UI はその段階を表示せず、Status の分母にも加えない
 
 ### Requirement: 非 TTY の状態駆動出力
 
@@ -202,12 +202,12 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: 失敗時の最終結果
 
 - **WHEN** エラーが発生して完了状態が公開される
-- **THEN** 取得済みの Result 行だけが改行付きで出力される
+- **THEN** 取得済みの Runtime 行だけが改行付きで出力される
 
 #### Scenario: 最終結果
 
 - **WHEN** 完了状態が公開される
-- **THEN** Result セクションの各行が改行付きで出力され、ANSI エスケープと bare CR は含まれない
+- **THEN** Runtime セクションの各行が改行付きで出力され、ANSI エスケープと bare CR は含まれない
 
 ### Requirement: 段階状態の公開順序
 
@@ -239,21 +239,21 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: 結果行のバージョン保持
 
-システムはバージョン確認で得た値を Result セクションへラベル付きで追加し、後続の段階が失敗した場合もその値を保持しなければならない（SHALL）。
+システムはバージョン確認で得た値を Runtime セクションへラベル付きで追加し、後続の段階が失敗した場合もその値を保持しなければならない（SHALL）。
 
 #### Scenario: 失敗時のバージョン行
 
 - **WHEN** バージョン値が得られた後に後続の段階が失敗する
-- **THEN** 確定した Result セクションに取得済みのバージョン行が残る
+- **THEN** 確定した Runtime セクションに取得済みのバージョン行が残る
 
 ### Requirement: ダウンロード表示セクションの追加
 
-システムは bootstrap の `Summary` に続けて、同じ Ratatui パネル内に `Command` / `Download` / `Download Result` をこの順で追加しなければならない（SHALL）。`Download` は行の増加に応じて最大10描画行まで伸び、古い行から捨てる。`Download Result` は stderr 行を警告／エラーとして最大10描画行まで色付きで蓄積し、最後にラベルを置く。切り詰め、端末モード変更、全画面描画、alternate screen、`Terminal::clear()` は禁止し（SHALL NOT）、bootstrap の `Progress` / `Result` / `Summary` は変更しない（SHALL NOT）。
+システムは bootstrap の `Status` に続けて、同じ Ratatui パネル内に `yt-dlp Command` / `yt-dlp Output` / `Download Status` をこの順で追加しなければならない（SHALL）。`yt-dlp Output` は行の増加に応じて最大10描画行まで伸び、古い行から捨てる。`Download Status` は stderr 行を警告／エラーとして最大10描画行まで色付きで蓄積し、最後にラベルを置く。切り詰め、端末モード変更、全画面描画、alternate screen、`Terminal::clear()` は禁止し（SHALL NOT）、bootstrap の `Bootstrap` / `Runtime` / `Status` は変更しない（SHALL NOT）。
 
 #### Scenario: Summary の後ろへの追加
 
 - **WHEN** bootstrap が成功してダウンロードが始まる
-- **THEN** 同じパネルの Summary 直下に Command セクションが追加され、続いて Download と Download Result が表示される
+- **THEN** 同じパネルの Status 直下に yt-dlp Command セクションが追加され、続いて yt-dlp Output と Download Status が表示される
 
 #### Scenario: 行の到着ごとの書き足し
 
@@ -278,14 +278,14 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: bootstrap 段階集合の不変
 
 - **WHEN** ダウンロードセクションが表示される
-- **THEN** Progress の段階は bootstrap の8つのままで、Summary の分母も8のままである
+- **THEN** Bootstrap の段階は bootstrap の8つのままで、Status の分母も8のままである
 
 #### Scenario: 非 TTY でのセクション表現
 
 - **WHEN** 標準出力が端末ではない
-- **THEN** パネルは出さず、Command / Download の全行 / Download Result が通常行として順に出力される
+- **THEN** パネルは出さず、yt-dlp Command / yt-dlp Output の全行 / Download Status が通常行として順に出力される
 
 #### Scenario: 警告とエラーの蓄積
 
 - **WHEN** stderr 行が届く
-- **THEN** Download Result に古い順で最大10描画行まで追加され、Error は赤、Warning は黄で表示され、最後に状態マーク付きの最終ラベルが残る
+- **THEN** Download Status に古い順で最大10描画行まで追加され、Error は赤、Warning は黄で表示され、最後に状態マーク付きの最終ラベルが残る
