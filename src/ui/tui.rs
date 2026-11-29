@@ -15,12 +15,13 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
+use ratatui::widgets::{Block, Paragraph};
 use ratatui::{Frame, Terminal};
 use tokio::sync::watch;
 
-use crate::core::progress::{ProgressState, StageStatus};
+use crate::core::progress::ProgressState;
 
+mod logo;
 #[cfg(test)]
 mod tests;
 
@@ -90,8 +91,8 @@ pub fn navigate(screen: Screen, nav: Nav) -> Option<Screen> {
 }
 
 /// bootstrap が終わったらロゴから結果画面へ自動で進める。
-pub fn advance_after_bootstrap(screen: Screen, state: &ProgressState) -> Screen {
-    if screen == Screen::Logo && state.finished {
+pub fn advance_after_bootstrap(screen: Screen, state: &ProgressState, flow: f32) -> Screen {
+    if screen == Screen::Logo && state.finished && flow >= 0.995 {
         Screen::Result
     } else {
         screen
@@ -189,109 +190,65 @@ impl<T: TerminalMode> Drop for Guard<T> {
     }
 }
 
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
-    let width = area.width.min(width).max(3);
-    let height = area.height.min(height).max(3);
-    Rect::new(
-        area.x + (area.width - width) / 2,
-        area.y + (area.height - height) / 2,
-        width,
-        height,
-    )
-}
-
 fn footer_area(area: Rect) -> Rect {
     Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(area)[1]
-}
-
-fn stage_meter(state: &ProgressState) -> String {
-    let total = state.stages.len();
-    let done = state.resolved();
-    let mut meter = String::new();
-    for index in 0..total {
-        meter.push(if index < done { '▰' } else { '▱' });
-    }
-    format!("{meter}  {done}/{total} stages")
-}
-
-fn current_stage(state: &ProgressState) -> &'static str {
-    for (stage, status) in &state.stages {
-        if *status == StageStatus::Running {
-            return stage.label();
-        }
-    }
-    if state.finished {
-        "complete"
-    } else {
-        "preparing"
-    }
 }
 
 fn centered_line(text: impl Into<String>, style: Style) -> Line<'static> {
     Span::styled(text.into(), style).into_centered_line()
 }
 
-fn screen_lines(screen: Screen, state: &ProgressState, tick: usize) -> Vec<Line<'static>> {
+fn screen_lines(screen: Screen, state: &ProgressState) -> Vec<Line<'static>> {
     let dim = Style::default().fg(Color::DarkGray);
-    match screen {
-        Screen::Logo => {
-            let spinner = crate::ui::render::SPINNER[tick % crate::ui::render::SPINNER.len()];
-            vec![
-                centered_line(
-                    "TAKUMI VIDEO DOWNLOADER",
-                    Style::default()
-                        .fg(Color::LightMagenta)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                centered_line("匠 video downloader", Style::default().fg(Color::Gray)),
-                Line::from(""),
-                centered_line(stage_meter(state), Style::default().fg(Color::LightGreen)),
-                centered_line(
-                    format!("{spinner}  {}", current_stage(state)),
-                    Style::default().fg(Color::LightYellow),
-                ),
-            ]
+    if screen == Screen::Result {
+        let mut lines = vec![centered_line("（仮画面）", dim), Line::from("")];
+        if let Some(error) = &state.error {
+            lines.push(centered_line(
+                error.clone(),
+                Style::default().fg(Color::LightRed),
+            ));
         }
-        Screen::Result => {
-            let mut lines = vec![centered_line("（仮画面）", dim), Line::from("")];
-            if let Some(error) = &state.error {
-                lines.push(centered_line(
-                    error.clone(),
-                    Style::default().fg(Color::LightRed),
-                ));
-            }
-            lines
-        }
-        _ => vec![
+        lines
+    } else {
+        vec![
             centered_line("（仮画面）", dim),
             Line::from(""),
             centered_line(screen.title(), Style::default().fg(Color::Gray)),
-        ],
+        ]
     }
 }
 
 /// 1フレームを描画する。画面遷移と端末状態には依存しない純粋な描画処理。
-pub fn render_frame(frame: &mut Frame, screen: Screen, state: &ProgressState, tick: usize) {
+pub fn render_frame(
+    frame: &mut Frame,
+    screen: Screen,
+    state: &ProgressState,
+    tick: usize,
+    flow: f32,
+) {
     let area = frame.area();
     frame.render_widget(
         Block::default().style(Style::default().bg(Color::Rgb(12, 14, 24)).fg(Color::White)),
         area,
     );
 
-    let content = centered(area, 96, 20);
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Double)
-        .border_style(Style::default().fg(Color::White))
-        .title(centered_line(
+    let content = Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(area)[0];
+    if screen == Screen::Logo {
+        logo::render_logo(frame, content, flow, tick);
+        return;
+    }
+
+    let body = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(content);
+    frame.render_widget(
+        Paragraph::new(centered_line(
             screen.title(),
             Style::default()
                 .fg(Color::LightYellow)
                 .add_modifier(Modifier::BOLD),
-        ));
-    let inner = block.inner(content);
-    frame.render_widget(block, content);
-    frame.render_widget(Paragraph::new(screen_lines(screen, state, tick)), inner);
+        )),
+        body[0],
+    );
+    frame.render_widget(Paragraph::new(screen_lines(screen, state)), body[1]);
 
     let buttons = footer_buttons(footer_area(area));
     for button in &buttons {
@@ -311,11 +268,18 @@ pub async fn run(rx: watch::Receiver<ProgressState>) -> Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
     let mut screen = Screen::Logo;
     let mut tick = 0usize;
+    let mut flow = 0.0f32;
     let mut interval = tokio::time::interval(Duration::from_millis(100));
 
     loop {
+        let state = rx.borrow();
+        let target = state.resolved() as f32 / state.stages.len().max(1) as f32;
+        drop(state);
+        if flow < target {
+            flow = (flow + 0.04).min(target);
+        }
         terminal.draw(|frame| {
-            render_frame(frame, screen, &rx.borrow(), tick);
+            render_frame(frame, screen, &rx.borrow(), tick, flow);
         })?;
 
         let area = terminal.get_frame().area();
@@ -343,7 +307,7 @@ pub async fn run(rx: watch::Receiver<ProgressState>) -> Result<()> {
             }
         }
 
-        screen = advance_after_bootstrap(screen, &rx.borrow());
+        screen = advance_after_bootstrap(screen, &rx.borrow(), flow);
     }
     Ok(())
 }

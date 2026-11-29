@@ -5,6 +5,7 @@ mod tui_tests {
     use anyhow::{anyhow, Result};
     use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent};
     use ratatui::backend::TestBackend;
+    use ratatui::style::Color;
     use ratatui::Terminal;
     use tokio::sync::watch;
 
@@ -95,16 +96,19 @@ mod tui_tests {
     }
 
     #[test]
-    fn bootstrap_completion_advances_logo_only() {
+    fn bootstrap_completion_waits_for_animation() {
         let mut state = ProgressState::default();
-        assert_eq!(advance_after_bootstrap(Screen::Logo, &state), Screen::Logo);
         state.finished = true;
         assert_eq!(
-            advance_after_bootstrap(Screen::Logo, &state),
+            advance_after_bootstrap(Screen::Logo, &state, 0.5),
+            Screen::Logo
+        );
+        assert_eq!(
+            advance_after_bootstrap(Screen::Logo, &state, 1.0),
             Screen::Result
         );
         assert_eq!(
-            advance_after_bootstrap(Screen::Options, &state),
+            advance_after_bootstrap(Screen::Options, &state, 1.0),
             Screen::Options
         );
     }
@@ -113,7 +117,7 @@ mod tui_tests {
         let backend = TestBackend::new(100, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
-            .draw(|frame| render_frame(frame, screen, state, tick))
+            .draw(|frame| render_frame(frame, screen, state, tick, 0.5))
             .unwrap();
         let buffer = terminal.backend().buffer();
         let width = buffer.area.width as usize;
@@ -132,11 +136,22 @@ mod tui_tests {
         let state = ProgressState::default();
         for screen in Screen::ALL {
             let text = render(screen, &state, 0);
+            let compact: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
+            if screen == Screen::Logo {
+                assert!(
+                    text.chars().any(|ch| ch != ' ' && !ch.is_whitespace()),
+                    "missing braille art on logo"
+                );
+                assert!(!compact.contains("LOGO"));
+                assert!(!compact.contains("[Enter次へ]"));
+                assert!(!compact.contains("[Esc戻る]"));
+                assert!(!compact.contains("[q終了]"));
+                continue;
+            }
             assert!(
                 text.contains(screen.title()),
                 "missing title for {screen:?}"
             );
-            let compact: String = text.chars().filter(|ch| !ch.is_whitespace()).collect();
             assert!(
                 compact.contains("[Enter次へ]"),
                 "missing next button for {screen:?}: {text}"
@@ -149,13 +164,43 @@ mod tui_tests {
                 compact.contains("[q終了]"),
                 "missing quit button for {screen:?}"
             );
-            if screen != Screen::Logo {
-                assert!(
-                    compact.contains("（仮画面）"),
-                    "missing placeholder for {screen:?}"
-                );
-            }
+            assert!(
+                compact.contains("（仮画面）"),
+                "missing placeholder for {screen:?}"
+            );
         }
+    }
+
+    #[test]
+    fn full_screen_has_no_panel_border_and_footer_stays_at_bottom() {
+        let backend = TestBackend::new(100, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let state = ProgressState::default();
+        terminal
+            .draw(|frame| render_frame(frame, Screen::Logo, &state, 0, 0.5))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let background = Color::Rgb(12, 14, 24);
+        for (x, y) in [(0, 0), (99, 0), (0, 23), (99, 23)] {
+            assert_eq!(
+                buffer[(x, y)].bg,
+                background,
+                "background missing at ({x}, {y})"
+            );
+        }
+        let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
+        assert!(!text.contains('╔'), "panel border still rendered");
+        assert!(!text.contains('═'), "panel border still rendered");
+        let logo_has_button =
+            (22u16..40).any(|column| buffer[(column, 22)].bg == Color::LightMagenta);
+        assert!(!logo_has_button, "logo screen must not have footer buttons");
+
+        terminal
+            .draw(|frame| render_frame(frame, Screen::Options, &state, 0, 0.5))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let has_button = (22u16..40).any(|column| buffer[(column, 22)].bg == Color::LightMagenta);
+        assert!(has_button, "footer button missing on options screen");
     }
 
     #[test]
@@ -177,16 +222,16 @@ mod tui_tests {
     }
 
     #[test]
-    fn logo_shows_stage_meter_without_percentage_or_bytes() {
+    fn logo_shows_only_block_art_without_progress_text() {
         let mut state = ProgressState::default();
         state.set(Stage::OsDetection, StageStatus::Success);
         state.set(Stage::RuntimeDownload, StageStatus::Running);
         let text = render(Screen::Logo, &state, 0);
-        assert!(text.contains("TAKUMI VIDEO DOWNLOADER"));
-        assert!(text.contains("▰"));
-        assert!(text.contains("▱"));
-        assert!(text.contains("1/8 stages"));
-        assert!(text.contains("Runtime download"));
+        assert!(text.chars().any(|ch| ch != ' ' && !ch.is_whitespace()));
+        assert!(!text.contains('▰'));
+        assert!(!text.contains('▱'));
+        assert!(!text.contains("1/8"));
+        assert!(!text.contains("Runtime download"));
         assert!(!text.contains('%'));
         assert!(!text.contains("bytes"));
     }
@@ -251,7 +296,7 @@ mod tui_tests {
     fn watch_channel_starts_with_logo_state() {
         let (_tx, rx) = watch::channel(ProgressState::default());
         assert_eq!(
-            advance_after_bootstrap(Screen::Logo, &rx.borrow()),
+            advance_after_bootstrap(Screen::Logo, &rx.borrow(), 0.0),
             Screen::Logo
         );
     }
