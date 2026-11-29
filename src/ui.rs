@@ -10,6 +10,7 @@ use crate::core::progress::{
     DownloadIssueLevel, EventSink, ProgressEvent, ProgressState, Stage, StageStatus,
 };
 pub mod render;
+pub mod tui;
 pub use render::*;
 
 /// yt-dlp 由来の ANSI エスケープと bare CR を best-effort で落とす。
