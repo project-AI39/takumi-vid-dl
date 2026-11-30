@@ -89,18 +89,12 @@ where
         StepRef::Bootstrap(step)
     }
 
-    fn run<'a>(
-        &'a self,
-        step: Stage,
-        ctx: &'a mut BootstrapContext,
-    ) -> impl Future<Output = Result<Outcome>> + 'a {
-        async move {
-            if !self.setup_done.replace(true) {
-                self.setup.apply(ctx);
-            }
-            self.calls.borrow_mut().push(step);
-            (self.script)(step)
+    async fn run<'a>(&'a self, step: Stage, ctx: &'a mut BootstrapContext) -> Result<Outcome> {
+        if !self.setup_done.replace(true) {
+            self.setup.apply(ctx);
         }
+        self.calls.borrow_mut().push(step);
+        (self.script)(step)
     }
 }
 
@@ -239,10 +233,10 @@ fn expected_shapes(script: &[ScriptOutcome; 8]) -> Vec<EventShape> {
         .position(|outcome| *outcome == ScriptOutcome::Failed);
     let mut shapes = vec![EventShape::PhaseStarted(Phase::Bootstrap)];
     let limit = first_fail.unwrap_or(8);
-    for index in 0..limit {
+    for (index, outcome) in script.iter().take(limit).enumerate() {
         let stage = Stage::ALL[index];
         shapes.push(EventShape::StepStarted(StepRef::Bootstrap(stage)));
-        let completion = match script[index] {
+        let completion = match outcome {
             ScriptOutcome::Done => Completion::Success,
             ScriptOutcome::Skipped => Completion::Skipped,
             ScriptOutcome::Failed => unreachable!(),
@@ -432,7 +426,7 @@ async fn scripted_runner_runs_without_io() {
     let (actual, calls, result) = run_script(
         &client,
         [ScriptOutcome::Done; 8],
-        &workspace,
+        workspace,
         &State::default(),
     )
     .await;

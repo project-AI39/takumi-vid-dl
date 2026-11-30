@@ -226,7 +226,7 @@ async fn run_ascii_lines<W: Write>(
             }
             if state.finished && !runtime_printed {
                 finished_at = Some(now_string());
-                writeln!(writer, "")?;
+                writeln!(writer)?;
                 writeln!(writer, "{}", section_header("RUNTIME"))?;
                 if let Some(result) = &state.result {
                     for row in &result.rows {
@@ -246,7 +246,7 @@ async fn run_ascii_lines<W: Write>(
             }
             if !command_printed {
                 if let Some(download) = &state.download {
-                    writeln!(writer, "")?;
+                    writeln!(writer)?;
                     writeln!(writer, "{}", section_header("COMMAND"))?;
                     if let Some(first) = download.command_lines.first() {
                         writeln!(writer, "  CMD  | {:<14} : {}", "exec", first)?;
@@ -254,7 +254,7 @@ async fn run_ascii_lines<W: Write>(
                     for line in download.command_lines.iter().skip(1) {
                         writeln!(writer, "         {}", line)?;
                     }
-                    writeln!(writer, "")?;
+                    writeln!(writer)?;
                     writeln!(writer, "{}", section_header("LOG"))?;
                     command_printed = true;
                 }
@@ -265,7 +265,7 @@ async fn run_ascii_lines<W: Write>(
             let final_state = rx.borrow();
             if !runtime_printed {
                 if let Some(result) = &final_state.result {
-                    writeln!(writer, "")?;
+                    writeln!(writer)?;
                     writeln!(writer, "{}", section_header("RUNTIME"))?;
                     for row in &result.rows {
                         let label = match row.key {
@@ -280,7 +280,7 @@ async fn run_ascii_lines<W: Write>(
                     finished_at = Some(now_string());
                 }
             }
-            writeln!(writer, "")?;
+            writeln!(writer)?;
             writeln!(writer, "{}", section_header("RESULT"))?;
             let finished = finished_at.clone().unwrap_or_else(now_string);
             let status = if final_state.error.is_some() {

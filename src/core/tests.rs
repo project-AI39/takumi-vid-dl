@@ -562,7 +562,7 @@ mod progress_tests {
 
     #[test]
     fn download_event_shapes_follow_command_line_result_order() {
-        let events = vec![
+        let events = [
             ProgressEvent::DownloadStarted {
                 command_lines: vec!["exe".into()],
             },

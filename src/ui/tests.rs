@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::progress::{DownloadIssueLevel, ProgressEvent, ResultData, ResultKey};
+use crate::core::progress::{ProgressEvent, ResultData, ResultKey};
 use crate::core::result::ResultRow;
 use std::time::Duration;
 

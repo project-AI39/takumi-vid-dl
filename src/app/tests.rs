@@ -1,7 +1,7 @@
 mod app_tests {
     use std::ffi::OsString;
 
-    use crate::app::{download_output, download_request, use_tui_mode};
+    use crate::app::{download_output, download_request};
     use crate::cli::Args;
 
     // フル画面 TUI 無効化済み。

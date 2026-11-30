@@ -82,21 +82,18 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
     // 成功・失敗のどちらでも一時成果物を片付ける。
     cleanup(&ctx).await;
 
-    match &outcome {
-        Ok(()) => {
-            for row in result_rows(&ctx) {
-                sink.emit(ProgressEvent::ResultRow { row });
-            }
-            sink.emit(ProgressEvent::PhaseCompleted {
-                phase: Phase::Bootstrap,
-                elapsed: started.elapsed(),
-            });
-            sink.emit(ProgressEvent::Finished {
-                elapsed: started.elapsed(),
-            });
+    if let Ok(()) = &outcome {
+        for row in result_rows(&ctx) {
+            sink.emit(ProgressEvent::ResultRow { row });
         }
-        Err(_) => {} // run_phase が失敗状態と部分 Result を公開済み
-    }
+        sink.emit(ProgressEvent::PhaseCompleted {
+            phase: Phase::Bootstrap,
+            elapsed: started.elapsed(),
+        });
+        sink.emit(ProgressEvent::Finished {
+            elapsed: started.elapsed(),
+        });
+    } // run_phase が失敗状態と部分 Result を公開済み
     outcome
 }
 fn result_rows(ctx: &BootstrapContext) -> Vec<ResultRow> {

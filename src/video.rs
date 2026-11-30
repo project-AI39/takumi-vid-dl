@@ -1,5 +1,5 @@
 use std::ffi::{OsStr, OsString};
-use std::future::Future;
+
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Result};
@@ -204,44 +204,42 @@ impl PhaseRunner for DownloadRunner<'_> {
         StepRef::Download(step.label())
     }
 
-    fn run<'a>(
+    async fn run<'a>(
         &'a self,
         step: DownloadStep,
         ctx: &'a mut DownloadContext,
-    ) -> impl Future<Output = Result<Outcome>> + 'a {
-        async move {
-            match step {
-                DownloadStep::Prepare => {
-                    let path = self.workspace.paths.ytdlp_exe(self.workspace.platform);
-                    ensure!(
-                        path.is_file(),
-                        "yt-dlp が配置されていません: {}",
-                        path.display()
-                    );
-                    let argv = ytdlp_argv(&ctx.request, &self.workspace.paths);
-                    ctx.prepared = Some(Prepared {
-                        argv,
-                        path_env: process::yt_dlp_path_env(&self.workspace.paths)?,
-                        path,
-                    });
-                    Ok(Outcome::Done)
-                }
-                DownloadStep::Execute => {
-                    let prepared = ctx
-                        .prepared
-                        .take()
-                        .ok_or_else(|| anyhow::anyhow!("ダウンロードが準備されていません"))?;
-                    let status = process::run_ytdlp(
-                        &prepared.path,
-                        &prepared.argv,
-                        &prepared.path_env,
-                        self.lines,
-                    )
-                    .await?;
-                    ctx.last_exit_code = status.code();
-                    ensure!(status.success(), "yt-dlp が失敗しました: {status}");
-                    Ok(Outcome::Done)
-                }
+    ) -> Result<Outcome> {
+        match step {
+            DownloadStep::Prepare => {
+                let path = self.workspace.paths.ytdlp_exe(self.workspace.platform);
+                ensure!(
+                    path.is_file(),
+                    "yt-dlp が配置されていません: {}",
+                    path.display()
+                );
+                let argv = ytdlp_argv(&ctx.request, &self.workspace.paths);
+                ctx.prepared = Some(Prepared {
+                    argv,
+                    path_env: process::yt_dlp_path_env(&self.workspace.paths)?,
+                    path,
+                });
+                Ok(Outcome::Done)
+            }
+            DownloadStep::Execute => {
+                let prepared = ctx
+                    .prepared
+                    .take()
+                    .ok_or_else(|| anyhow::anyhow!("ダウンロードが準備されていません"))?;
+                let status = process::run_ytdlp(
+                    &prepared.path,
+                    &prepared.argv,
+                    &prepared.path_env,
+                    self.lines,
+                )
+                .await?;
+                ctx.last_exit_code = status.code();
+                ensure!(status.success(), "yt-dlp が失敗しました: {status}");
+                Ok(Outcome::Done)
             }
         }
     }

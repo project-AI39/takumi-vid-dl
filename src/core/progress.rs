@@ -130,14 +130,14 @@ impl ProgressState {
                 }
             }
             ProgressEvent::ResultRow { row } => {
-                let result = self.result.get_or_insert_with(|| ResultData::default());
+                let result = self.result.get_or_insert_with(ResultData::default);
                 result.rows.push(row);
             }
             ProgressEvent::Failed { message, .. } => {
                 self.error = Some(message);
             }
             ProgressEvent::Finished { elapsed } => {
-                let result = self.result.get_or_insert_with(|| ResultData::default());
+                let result = self.result.get_or_insert_with(ResultData::default);
                 result.elapsed = elapsed;
                 self.finished = true;
             }

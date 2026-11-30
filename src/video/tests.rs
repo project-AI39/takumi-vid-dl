@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Result};
 use std::cell::RefCell;
 use std::ffi::OsString;
-use std::future::Future;
+
 use std::path::Path;
 
 use crate::core::layout::RuntimePaths;
@@ -53,15 +53,13 @@ where
         StepRef::Download(step.label())
     }
 
-    fn run<'a>(
+    async fn run<'a>(
         &'a self,
         step: DownloadStep,
         _ctx: &'a mut DownloadContext,
-    ) -> impl Future<Output = Result<Outcome>> + 'a {
-        async move {
-            self.calls.borrow_mut().push(step);
-            (self.script)(step)
-        }
+    ) -> Result<Outcome> {
+        self.calls.borrow_mut().push(step);
+        (self.script)(step)
     }
 }
 

@@ -341,7 +341,7 @@ mod workspace_tests {
         ] {
             let exe = paths.ytdlp_exe(platform);
             assert_eq!(exe.parent(), Some(paths.ytdlp_dir.as_path()));
-            assert!(exe.file_name().unwrap().to_string_lossy().len() > 0);
+            assert!(!exe.file_name().unwrap().to_string_lossy().is_empty());
         }
     }
 
