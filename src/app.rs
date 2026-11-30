@@ -46,8 +46,9 @@ pub(crate) fn use_tui_mode(args: &cli::Args, stdin_tty: bool, stdout_tty: bool) 
 /// bootstrap をフル画面 UI と並走させ、UI 終了後にその結果を返す。
 async fn run_tui(workspace: Workspace, state: State) -> Result<()> {
     let (tx, rx) = watch::channel(ProgressState::default());
+    let ytdlp_path = workspace.paths.ytdlp_exe(workspace.platform);
     let (ui_result, outcome) = tokio::join!(
-        ui::tui::run(rx),
+        ui::tui::run(rx, ytdlp_path),
         startup::run(&tx, workspace, state, http::client())
     );
     combine_tui_outcomes(ui_result, outcome)

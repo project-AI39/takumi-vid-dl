@@ -7,6 +7,7 @@ mod result_tests {
 
     use crate::core::progress::{ProgressState, Stage, StageStatus};
     use crate::core::result::{ResultData, ResultKey, ResultRow};
+    use crate::ui::tui::options::OptionsState;
     use crate::ui::tui::{render_frame, Screen};
 
     fn rows() -> Vec<ResultRow> {
@@ -52,7 +53,16 @@ mod result_tests {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
-            .draw(|frame| render_frame(frame, Screen::Result, state, 0, 1.0))
+            .draw(|frame| {
+                render_frame(
+                    frame,
+                    Screen::Result,
+                    state,
+                    0,
+                    1.0,
+                    &OptionsState::default(),
+                )
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         let stride = buffer.area.width as usize;
@@ -76,7 +86,16 @@ mod result_tests {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
-            .draw(|frame| render_frame(frame, Screen::Result, state, 0, 1.0))
+            .draw(|frame| {
+                render_frame(
+                    frame,
+                    Screen::Result,
+                    state,
+                    0,
+                    1.0,
+                    &OptionsState::default(),
+                )
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         (0..5u16).any(|y| (0..width).any(|x| buffer[(x, y)].fg == expected))
@@ -182,7 +201,16 @@ mod result_tests {
         let backend = TestBackend::new(100, 28);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
-            .draw(|frame| render_frame(frame, Screen::Result, &state, 0, 1.0))
+            .draw(|frame| {
+                render_frame(
+                    frame,
+                    Screen::Result,
+                    &state,
+                    0,
+                    1.0,
+                    &OptionsState::default(),
+                )
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         let has_button = (0u16..100).any(|x| buffer[(x, 26)].bg == Color::LightMagenta);

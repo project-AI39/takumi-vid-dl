@@ -10,6 +10,7 @@ mod tui_tests {
     use tokio::sync::watch;
 
     use crate::core::progress::{DownloadDisplay, ProgressState, ResultData, Stage, StageStatus};
+    use crate::ui::tui::options::OptionsState;
     use crate::ui::tui::{
         advance_after_bootstrap, canvas_rect, event_to_nav, footer_area, footer_buttons, navigate,
         render_frame, to_canvas_event, Guard, Nav, Screen, TerminalMode,
@@ -117,7 +118,7 @@ mod tui_tests {
         let backend = TestBackend::new(100, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
-            .draw(|frame| render_frame(frame, screen, state, tick, 0.5))
+            .draw(|frame| render_frame(frame, screen, state, tick, 0.5, &OptionsState::default()))
             .unwrap();
         let buffer = terminal.backend().buffer();
         let width = buffer.area.width as usize;
@@ -174,7 +175,7 @@ mod tui_tests {
                 compact.contains("[q終了]"),
                 "missing quit button for {screen:?}"
             );
-            if screen != Screen::Result {
+            if screen != Screen::Result && screen != Screen::Options {
                 assert!(
                     compact.contains("（仮画面）"),
                     "missing placeholder for {screen:?}"
@@ -189,7 +190,16 @@ mod tui_tests {
         let mut terminal = Terminal::new(backend).unwrap();
         let state = ProgressState::default();
         terminal
-            .draw(|frame| render_frame(frame, Screen::Logo, &state, 0, 0.5))
+            .draw(|frame| {
+                render_frame(
+                    frame,
+                    Screen::Logo,
+                    &state,
+                    0,
+                    0.5,
+                    &OptionsState::default(),
+                )
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         let background = Color::Rgb(12, 14, 24);
@@ -208,7 +218,16 @@ mod tui_tests {
         assert!(!logo_has_button, "logo screen must not have footer buttons");
 
         terminal
-            .draw(|frame| render_frame(frame, Screen::Options, &state, 0, 0.5))
+            .draw(|frame| {
+                render_frame(
+                    frame,
+                    Screen::Options,
+                    &state,
+                    0,
+                    0.5,
+                    &OptionsState::default(),
+                )
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         let has_button = (22u16..40).any(|column| buffer[(column, 22)].bg == Color::LightMagenta);
@@ -221,7 +240,16 @@ mod tui_tests {
         let mut terminal = Terminal::new(backend).unwrap();
         let state = ProgressState::default();
         terminal
-            .draw(|frame| render_frame(frame, Screen::Logo, &state, 0, 1.0))
+            .draw(|frame| {
+                render_frame(
+                    frame,
+                    Screen::Logo,
+                    &state,
+                    0,
+                    1.0,
+                    &OptionsState::default(),
+                )
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         for x in 0u16..100 {
@@ -246,11 +274,11 @@ mod tui_tests {
         let mut terminal = Terminal::new(backend).unwrap();
         let state = ProgressState::default();
         let expected = canvas_rect(ratatui::layout::Rect::new(0, 0, 140, 40));
-        assert_eq!(expected.x, 20);
-        assert_eq!(expected.y, 5);
+        assert_eq!(expected.x, 16);
+        assert_eq!(expected.y, 3);
         for screen in Screen::ALL {
             terminal
-                .draw(|frame| render_frame(frame, screen, &state, 0, 0.5))
+                .draw(|frame| render_frame(frame, screen, &state, 0, 0.5, &OptionsState::default()))
                 .unwrap();
             let buffer = terminal.backend().buffer();
             assert_eq!(

@@ -1,5 +1,8 @@
 use std::io::stdout;
 use std::marker::PhantomData;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
@@ -17,12 +20,13 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use ratatui::{Frame, Terminal};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::core::progress::ProgressState;
 
 mod background;
 mod logo;
+mod options;
 mod result;
 #[cfg(test)]
 mod tests;
@@ -205,8 +209,9 @@ impl<T: TerminalMode> Drop for Guard<T> {
 }
 
 /// 暫定キャンバス寸法。オプションブラウザ実装後に確定する。
-const CANVAS_WIDTH: u16 = 100;
-const CANVAS_HEIGHT: u16 = 30;
+/// オプション画面の10行一覧・説明・コマンド・入力を収める寸法。
+const CANVAS_WIDTH: u16 = 108;
+const CANVAS_HEIGHT: u16 = 34;
 
 pub(crate) fn canvas_rect(area: Rect) -> Rect {
     let width = CANVAS_WIDTH.min(area.width);
@@ -268,6 +273,7 @@ pub fn render_frame(
     state: &ProgressState,
     tick: usize,
     flow: f32,
+    options: &options::OptionsState,
 ) {
     let area = frame.area();
     let canvas = canvas_rect(area);
@@ -288,6 +294,11 @@ pub fn render_frame(
         result::render_result(frame, inset(canvas, 2), state, animation_tick, canvas);
         return;
     }
+    if screen == Screen::Options {
+        options::render_options(frame, inset(canvas, 2), options);
+        render_buttons(frame, canvas);
+        return;
+    }
 
     let content = Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(canvas)[0];
     let body = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(content);
@@ -305,13 +316,36 @@ pub fn render_frame(
 }
 
 /// フル画面 UI のメインループ。bootstrap 状態を監視しながら入力を待つ。
-pub async fn run(rx: watch::Receiver<ProgressState>) -> Result<()> {
+pub async fn run(rx: watch::Receiver<ProgressState>, ytdlp_path: PathBuf) -> Result<()> {
     let _guard = Guard::<CrosstermMode>::new()?;
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
     let mut screen = Screen::Logo;
     let mut tick = 0usize;
     let mut flow = 0.0f32;
+    let mut options = options::OptionsState::default();
     let mut interval = tokio::time::interval(Duration::from_millis(50));
+
+    // 入力待機は1つのブロッキングタスクに集約する。ループごとに作り直すと
+    // キャンセルできない待機タスクがイベントを横取りして取りこぼす。
+    let (event_tx, mut event_rx) = mpsc::unbounded_channel::<Event>();
+    let running = Arc::new(AtomicBool::new(true));
+    let input_running = running.clone();
+    let input_task = tokio::task::spawn_blocking(move || {
+        while input_running.load(Ordering::Relaxed) {
+            match event::poll(Duration::from_millis(50)) {
+                Ok(true) => match event::read() {
+                    Ok(event) => {
+                        if event_tx.send(event).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                },
+                Ok(false) => {}
+                Err(_) => break,
+            }
+        }
+    });
 
     loop {
         let state = rx.borrow();
@@ -320,28 +354,39 @@ pub async fn run(rx: watch::Receiver<ProgressState>) -> Result<()> {
         if flow < target {
             flow = (flow + 0.02).min(target);
         }
+        if screen == Screen::Options && !options.help_loaded {
+            let path = ytdlp_path.clone();
+            if let Ok(Ok(text)) =
+                tokio::task::spawn_blocking(move || options::fetch_help(&path)).await
+            {
+                options.entries = options::parse_help(&text);
+            }
+            options.help_loaded = true;
+        }
         terminal.draw(|frame| {
-            render_frame(frame, screen, &rx.borrow(), tick, flow);
+            render_frame(frame, screen, &rx.borrow(), tick, flow, &options);
         })?;
 
         let area = terminal.get_frame().area();
         let canvas = canvas_rect(area);
         let buttons = footer_buttons(footer_area(canvas));
-        let input = tokio::task::spawn_blocking(|| -> Result<Option<Event>> {
-            if event::poll(Duration::from_millis(80))? {
-                Ok(Some(event::read()?))
-            } else {
-                Ok(None)
-            }
-        });
 
         tokio::select! {
             _ = interval.tick() => {
                 tick = tick.saturating_add(1);
             }
-            joined = input => {
-                if let Ok(Ok(Some(event))) = joined {
-                    let nav = event_to_nav(to_canvas_event(event, canvas), &buttons);
+            received = event_rx.recv() => {
+                if let Some(mut event) = received {
+                    // キーのリピートが溜まっても1フレームに1回だけ反映する。
+                    while let Ok(latest) = event_rx.try_recv() {
+                        event = latest;
+                    }
+                    let event = to_canvas_event(event, canvas);
+                    let nav = if screen == Screen::Options {
+                        options::handle_event(&mut options, event, inset(canvas, 2), &buttons)
+                    } else {
+                        event_to_nav(event, &buttons)
+                    };
                     match navigate(screen, nav) {
                         Some(next) => screen = next,
                         None => break,
@@ -352,5 +397,7 @@ pub async fn run(rx: watch::Receiver<ProgressState>) -> Result<()> {
 
         screen = advance_after_bootstrap(screen, &rx.borrow(), flow);
     }
+    running.store(false, Ordering::Relaxed);
+    let _ = input_task.await;
     Ok(())
 }
