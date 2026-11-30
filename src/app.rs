@@ -1,4 +1,4 @@
-use std::io::{stderr, stdin, stdout, IsTerminal};
+use std::io::{stderr, stdout, IsTerminal};
 
 use anyhow::{Context, Result};
 use tokio::sync::watch;
@@ -28,9 +28,10 @@ pub async fn run() -> Result<()> {
     let workspace = workspace::discover(root, detected)?;
     let state = workspace::load(&workspace.state_path)?;
 
-    if use_tui_mode(&args, stdin().is_terminal(), stdout().is_terminal()) {
-        return run_tui(workspace, state).await;
-    }
+    // フル画面 TUI は無効化済み。常に追記行 ASCII ルートを使う。
+    // if use_tui_mode(&args, stdin().is_terminal(), stdout().is_terminal()) {
+    //     return run_tui(workspace, state).await;
+    // }
 
     run_legacy(args, workspace, state).await
 }
@@ -38,26 +39,28 @@ pub async fn run() -> Result<()> {
 /// 引数なしで stdin と stdout が両方 TTY のときだけフル画面 UI を使う。
 ///
 /// 片方でも TTY でなければキー入力または描画ができないため、既存ルートへ戻す。
-pub(crate) fn use_tui_mode(args: &cli::Args, stdin_tty: bool, stdout_tty: bool) -> bool {
-    args.argv.is_empty() && stdin_tty && stdout_tty
+#[allow(dead_code)]
+pub(crate) fn use_tui_mode(_args: &cli::Args, _stdin_tty: bool, _stdout_tty: bool) -> bool {
+    // フル画面 TUI 無効化: 常に false。
+    false
 }
 
-/// bootstrap をフル画面 UI と並走させ、UI 終了後にその結果を返す。
-async fn run_tui(workspace: Workspace, state: State) -> Result<()> {
-    let (tx, rx) = watch::channel(ProgressState::default());
-    let ytdlp_path = workspace.paths.ytdlp_exe(workspace.platform);
-    let (ui_result, outcome) = tokio::join!(
-        ui::tui::run(rx, ytdlp_path),
-        startup::run(&tx, workspace, state, http::client())
-    );
-    combine_tui_outcomes(ui_result, outcome)
-}
+// フル画面 TUI 無効化済み。
+// async fn run_tui(workspace: Workspace, state: State) -> Result<()> {
+//     let (tx, rx) = watch::channel(ProgressState::default());
+//     let ytdlp_path = workspace.paths.ytdlp_exe(workspace.platform);
+//     let (ui_result, outcome) = tokio::join!(
+//         ui::tui::run(rx, ytdlp_path),
+//         startup::run(&tx, workspace, state, http::client())
+//     );
+//     combine_tui_outcomes(ui_result, outcome)
+// }
 
-/// bootstrap の失敗が終了コードを決定する。UI 側のエラーはそれに次ぐ。
-fn combine_tui_outcomes(ui: Result<()>, bootstrap: Result<()>) -> Result<()> {
-    bootstrap?;
-    ui
-}
+// フル画面 TUI 無効化済み。
+// fn combine_tui_outcomes(ui: Result<()>, bootstrap: Result<()>) -> Result<()> {
+//     bootstrap?;
+//     ui
+// }
 
 /// 引数あり／非 TTY の既存ルート。bootstrap の後に download を実行する。
 async fn run_legacy(args: cli::Args, workspace: Workspace, state: State) -> Result<()> {

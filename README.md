@@ -12,9 +12,7 @@ takumi-vid-dl
 
 runtime と yt-dlp を取得・検証して `<exe-dir>/.takumi-vid-dl/runtime/` へ配置し、4つのツールのバージョンを確認します。2回目以降は1日ごとに更新を確認します。
 
-標準出力と標準入力が両方とも TTY の場合は、bootstrap をロゴ画面の裏で実行しながらフル画面 UI を起動します。bootstrap 完了後は結果画面へ移り、`LOGO` → `RESULT` → `OPTIONS` → `OUTPUT DIRECTORY` → `URLs` → `RUN` の6画面を順に表示します。Enter で次へ、Esc で前へ、q で終了します。各画面の操作ヒントはマウスでもクリックできます。設定の入力と yt-dlp の実行はまだ行いません。
-
-パイプやリダイレクトなど TTY でない場合は、従来どおり行出力だけで bootstrap を実行します。引数を付けた場合は常に下記の pass-through 実行を行い、フル画面 UI は起動しません。
+フル画面 TUI は無効化済みです。引数の有無と TTY に関わらず、追記行 ASCII 表示で bootstrap とダウンロードを実行します。パイプやリダイレクトなど TTY でない場合も同じ表示になります。
 
 ### ダウンロード
 

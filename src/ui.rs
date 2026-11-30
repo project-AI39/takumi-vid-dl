@@ -12,7 +12,7 @@ use crate::core::progress::{
 };
 use crate::core::result::ResultKey;
 pub mod render;
-pub mod tui;
+// pub mod tui;  // フル画面 TUI 無効化済み。
 pub use render::*;
 
 /// yt-dlp 由来の ANSI エスケープと bare CR を best-effort で落とす。
