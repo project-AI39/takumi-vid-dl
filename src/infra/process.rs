@@ -60,13 +60,16 @@ pub fn split_lines(text: &str, pending: &mut String) -> Vec<String> {
 }
 
 /// 読み取ったチャンクを行へ分割し、sink へ渡す。端末への書き込みは行わない。
+///
+/// マルチバイト UTF-8 文字がチャンク境界で分断されても壊れないよう、
+/// 未処理のバイトを保持してから行区切りを探し、完全な行だけをデコードする。
 pub async fn emit_lines<R: AsyncRead + Unpin>(
     mut reader: R,
     sink: &dyn LineSink,
     stderr: bool,
 ) -> Result<()> {
     let mut buffer = [0u8; 8192];
-    let mut pending = String::new();
+    let mut pending: Vec<u8> = Vec::new();
     loop {
         let count = reader
             .read(&mut buffer)
@@ -75,13 +78,26 @@ pub async fn emit_lines<R: AsyncRead + Unpin>(
         if count == 0 {
             break;
         }
-        let text = String::from_utf8_lossy(&buffer[..count]);
-        for line in split_lines(&text, &mut pending) {
-            sink.line(&line, stderr);
+        pending.extend_from_slice(&buffer[..count]);
+        let mut start = 0usize;
+        let mut i = 0usize;
+        while i < pending.len() {
+            if pending[i] == b'\n' || pending[i] == b'\r' {
+                if i > start {
+                    let line = String::from_utf8_lossy(&pending[start..i]).to_string();
+                    sink.line(&line, stderr);
+                }
+                start = i + 1;
+            }
+            i += 1;
+        }
+        if start > 0 {
+            pending.drain(..start);
         }
     }
     if !pending.is_empty() {
-        sink.line(&pending, stderr);
+        let line = String::from_utf8_lossy(&pending).to_string();
+        sink.line(&line, stderr);
     }
     Ok(())
 }
