@@ -19,9 +19,16 @@
 
 - [x] 1.12 キーのリピートイベントを1フレームにつき最新1件だけ処理し、手を離した後にスクロールが続かないようにする。verify: 長押し後すぐに移動が止まることを実端末で確認すること
 
+- [x] 1.13 一覧・説明・コマンド・入力の各エリアを白い二重線で囲み、左右ペインの境界をキャンバスの中央へ配置する。スクロールバーを本体エリアの全高へ合わせる。verify: `TestBackend` で4つの二重線枠と中央の境界、全高のスクロールバーが描画される unit test が pass すること
+
+- [x] 1.14 キャンバス外周に白い二重線を一周させ、内側の各要素を単線に変更する。アクティブ要素だけ枠線色を変え、クリックと Tab で切り替える。verify: `TestBackend` で外周二重線とアクティブ枠色が変化する unit test が pass すること
+- [x] 1.15 入力欄を廃止し、コマンド欄を折り返し付き5行の直接編集領域に統合する。一覧で選択した項目は自動追加する。verify: 折り返し表示とクリック位置へのカーソル移動を検証する unit test が pass すること
+- [x] 1.16 説明にもスクロールバーを追加し、一覧と説明のスクロールバーをドラッグ／クリックで操作する。verify: スクロール位置が変化する unit test が pass すること
+- [x] 1.17 下部ボタンを `Back`（左端）と `Next`（右端）の英語2つに変更し、Quit ボタンを削除する。verify: `TestBackend` で2ボタンと位置が確認できる unit test が pass すること
+
 ## 2. ゲートと実機確認
 
-- [x] 2.1 S1 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 168件以上 pass / `openspec validate --all --strict` pass であること — PASS（fmt 0 / warning 0 / unit 177 / validate 7件）
+- [x] 2.1 S1 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 168件以上 pass / `openspec validate --all --strict` pass であること — PASS（fmt 0 / warning 0 / unit 178 / validate 7件（レイアウト再設計後））
 - [x] 2.2 実端末でオプション画面を確認し、結果を task 行へ追記する。verify: 250項目の一覧が10行でスクロールでき、説明・コマンド・入力が表示され、Tab／クリック／挿入が動作すること。ユーザー確認による — PASS（入力取りこぼしと長押し残りを修正後、すべて動作）
 
 ## Workflow follow-up
