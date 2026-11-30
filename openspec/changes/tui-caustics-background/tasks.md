@@ -14,7 +14,9 @@
 
 ## 2. ゲートと実機確認
 
-- [x] 2.1 S1 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 162件以上 pass / `openspec validate --all --strict` pass であること — PASS（fmt 0 / warning 0 / unit 168 / validate 7件）
+- [x] 2.3 コースティクスの特徴点をフレームごとに事前計算し、セルごとの三角関数呼び出しを削減する。verify: 200x60 で1フレームの描画時間が50ms 予算に対して十分な余裕を持つことと、既存 unit がすべて pass すること
+
+- [x] 2.1 S1 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 162件以上 pass / `openspec validate --all --strict` pass であること — PASS（fmt 0 / warning 0 / unit 168 / validate 7件（最適化後））
 - [x] 2.2 実端末で背景とキャンバスを確認し、結果を task 行へ追記する。verify: 端末サイズを変えても構図が保たれ、キャンバス外に背景が見え、境界に装飾がないこと。ユーザー確認による — PASS（グロー廃止、50ms更新の滑らかな動きを確認）
 
 ## Workflow follow-up
