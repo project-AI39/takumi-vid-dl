@@ -1,7 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::io::{stdout, Write};
-use std::time::Duration;
 use time::OffsetDateTime;
+
+pub const VERSION: &str = "v0.1.0";
+pub(crate) const CONTENT_WIDTH: usize = 140;
 
 use anyhow::Result;
 use tokio::sync::watch;
@@ -11,9 +13,8 @@ use crate::core::progress::{
     DownloadIssueLevel, EventSink, ProgressEvent, ProgressState, Stage, StageStatus,
 };
 use crate::core::result::ResultKey;
-pub mod render;
-// pub mod tui;  // フル画面 TUI 無効化済み。
-pub use render::*;
+
+// render / tui modules removed.
 
 /// yt-dlp 由来の ANSI エスケープと bare CR を best-effort で落とす。
 pub fn strip_ansi(text: &str) -> String {
@@ -129,10 +130,7 @@ impl LineSink for StateLineSink {
         } else {
             DownloadIssueLevel::Warning
         };
-        for (index, row) in wrap_text(&clean, crate::ui::render::CONTENT_WIDTH)
-            .into_iter()
-            .enumerate()
-        {
+        for (index, row) in wrap_text(&clean, CONTENT_WIDTH).into_iter().enumerate() {
             self.tx.emit(ProgressEvent::DownloadLine {
                 text: row.clone(),
                 stderr: stderr && index == 0,
@@ -178,79 +176,10 @@ impl<W: Write, E: Write> LineSink for PlainLineSink<W, E> {
     }
 }
 
-#[allow(dead_code)]
-pub struct PanelWriter<W: Write> {
-    writer: W,
-    rendered: bool,
-    last_height: usize,
-    last_lines: Vec<String>,
-}
-
-#[allow(dead_code)]
-impl<W: Write> PanelWriter<W> {
-    pub fn new(writer: W) -> Self {
-        Self {
-            writer,
-            rendered: false,
-            last_height: 0,
-            last_lines: Vec::new(),
-        }
-    }
-
-    /// パネルを描画する。2回目以降は直前のパネル高さだけカーソルを戻し、
-    /// パネル内の行だけを上書きする。内容が同じなら再描画しない。
-    pub fn draw(&mut self, lines: &[String]) -> Result<()> {
-        if self.rendered && self.last_lines.as_slice() == lines {
-            return Ok(());
-        }
-        if self.rendered {
-            write!(self.writer, "\x1b[{}A", self.last_height)?;
-        }
-        for line in lines {
-            write!(self.writer, "\r{line}\r\n")?;
-        }
-        self.last_height = lines.len();
-        self.last_lines = lines.to_vec();
-        self.rendered = true;
-        self.writer.flush()?;
-        Ok(())
-    }
-}
-
 /// 引数あり起動の表示。TTY の有無にかかわらず ASCII の追記行だけを出力する。
 pub async fn run(mut rx: watch::Receiver<ProgressState>) -> Result<()> {
     let mut out = stdout();
     run_ascii_lines(&mut rx, &mut out).await
-}
-
-/// 旧パネル側の描画ループ。描画ルート停止後も復元用に残置する。
-#[allow(dead_code)]
-async fn run_panel<W: Write>(
-    rx: &mut watch::Receiver<ProgressState>,
-    mut writer: PanelWriter<W>,
-    tick: Duration,
-) -> Result<()> {
-    let mut ticker = tokio::time::interval(tick);
-    let mut frame = 0;
-    {
-        let state = rx.borrow_and_update();
-        writer.draw(&render_panel(&state, frame))?;
-    }
-
-    loop {
-        let closed = tokio::select! {
-            changed = rx.changed() => changed.is_err(),
-            _ = ticker.tick() => { frame += 1; false }
-        };
-        {
-            let state = rx.borrow_and_update();
-            writer.draw(&render_panel(&state, frame))?;
-        }
-        if closed {
-            break;
-        }
-    }
-    Ok(())
 }
 
 /// ASCII の追記行だけを出力する描画ループ。writer を差し替えてテストできる。
@@ -263,8 +192,7 @@ async fn run_ascii_lines<W: Write>(
     writeln!(
         writer,
         "  TAKUMI VID DL  {}   |   mode: cli   |   started: {}",
-        render::VERSION,
-        started
+        VERSION, started
     )?;
     writeln!(writer, "{}", "=".repeat(ASCII_WIDTH))?;
     writeln!(writer)?;

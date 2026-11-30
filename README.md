@@ -4,7 +4,7 @@
 
 ## 使い方
 
-### 引数なし（bootstrap / フル画面 UI）
+### 引数なし（bootstrap）
 
 ```text
 takumi-vid-dl
@@ -12,7 +12,7 @@ takumi-vid-dl
 
 runtime と yt-dlp を取得・検証して `<exe-dir>/.takumi-vid-dl/runtime/` へ配置し、4つのツールのバージョンを確認します。2回目以降は1日ごとに更新を確認します。
 
-フル画面 TUI は無効化済みです。引数の有無と TTY に関わらず、追記行 ASCII 表示で bootstrap とダウンロードを実行します。パイプやリダイレクトなど TTY でない場合も同じ表示になります。
+引数の有無と TTY に関わらず、追記行 ASCII 表示で bootstrap とダウンロードを実行します。パイプやリダイレクトなど TTY でない場合も同じ表示になります。
 
 ### ダウンロード
 
