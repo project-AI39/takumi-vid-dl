@@ -11,8 +11,8 @@ mod tui_tests {
 
     use crate::core::progress::{DownloadDisplay, ProgressState, ResultData, Stage, StageStatus};
     use crate::ui::tui::{
-        advance_after_bootstrap, event_to_nav, footer_buttons, navigate, render_frame, Guard, Nav,
-        Screen, TerminalMode,
+        advance_after_bootstrap, canvas_rect, event_to_nav, footer_area, footer_buttons, navigate,
+        render_frame, to_canvas_event, Guard, Nav, Screen, TerminalMode,
     };
 
     fn key(code: KeyCode, modifiers: KeyModifiers) -> Event {
@@ -238,6 +238,45 @@ mod tui_tests {
         }
         let has_drawing = (2u16..98).any(|x| buffer[(x, 21)].symbol() != " ");
         assert!(has_drawing, "logo must draw right up to the inner margin");
+    }
+
+    #[test]
+    fn background_is_visible_outside_the_centered_canvas() {
+        let backend = TestBackend::new(140, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let state = ProgressState::default();
+        let expected = canvas_rect(ratatui::layout::Rect::new(0, 0, 140, 40));
+        assert_eq!(expected.x, 20);
+        assert_eq!(expected.y, 5);
+        for screen in Screen::ALL {
+            terminal
+                .draw(|frame| render_frame(frame, screen, &state, 0, 0.5))
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            assert_eq!(
+                buffer[(0, 0)].symbol(),
+                "▀",
+                "background missing for {screen:?}"
+            );
+            assert_eq!(
+                buffer[(139, 39)].symbol(),
+                "▀",
+                "background missing for {screen:?}"
+            );
+            assert_eq!(buffer[(expected.x, expected.y)].bg, Color::Rgb(12, 14, 24));
+        }
+    }
+
+    #[test]
+    fn mouse_click_is_mapped_to_canvas_coordinates() {
+        let canvas = canvas_rect(ratatui::layout::Rect::new(0, 0, 140, 40));
+        let buttons = footer_buttons(footer_area(canvas));
+        let absolute = click(
+            buttons[0].area.x + canvas.x + 1,
+            buttons[0].area.y + canvas.y,
+        );
+        let nav = event_to_nav(to_canvas_event(absolute, canvas), &buttons);
+        assert_eq!(nav, Nav::Next);
     }
 
     #[test]

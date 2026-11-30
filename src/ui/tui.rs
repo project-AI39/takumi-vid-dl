@@ -15,12 +15,13 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::{Block, Clear, Paragraph};
 use ratatui::{Frame, Terminal};
 use tokio::sync::watch;
 
 use crate::core::progress::ProgressState;
 
+mod background;
 mod logo;
 mod result;
 #[cfg(test)]
@@ -128,6 +129,18 @@ pub fn footer_buttons(area: Rect) -> [Button; 3] {
     })
 }
 
+/// 端末座標のマウスイベントをキャンバス座標へ変換する。
+pub fn to_canvas_event(event: Event, canvas: Rect) -> Event {
+    match event {
+        Event::Mouse(mut mouse) => {
+            mouse.column = mouse.column.saturating_sub(canvas.x);
+            mouse.row = mouse.row.saturating_sub(canvas.y);
+            Event::Mouse(mouse)
+        }
+        other => other,
+    }
+}
+
 /// キーイベントと左クリックを同じ `Nav` へ変換する。
 pub fn event_to_nav(event: Event, buttons: &[Button; 3]) -> Nav {
     match event {
@@ -191,6 +204,21 @@ impl<T: TerminalMode> Drop for Guard<T> {
     }
 }
 
+/// 暫定キャンバス寸法。オプションブラウザ実装後に確定する。
+const CANVAS_WIDTH: u16 = 100;
+const CANVAS_HEIGHT: u16 = 30;
+
+pub(crate) fn canvas_rect(area: Rect) -> Rect {
+    let width = CANVAS_WIDTH.min(area.width);
+    let height = CANVAS_HEIGHT.min(area.height);
+    Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    )
+}
+
 fn inset(area: Rect, margin: u16) -> Rect {
     let horizontal = margin.min(area.width / 2);
     let vertical = margin.min(area.height / 2);
@@ -202,7 +230,7 @@ fn inset(area: Rect, margin: u16) -> Rect {
     )
 }
 
-fn footer_area(area: Rect) -> Rect {
+pub(crate) fn footer_area(area: Rect) -> Rect {
     Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(area)[1]
 }
 
@@ -220,8 +248,8 @@ fn screen_lines(screen: Screen) -> Vec<Line<'static>> {
 }
 
 /// 下端の操作ボタンを描画する。結果画面と共通で使用する。
-pub(crate) fn render_buttons(frame: &mut Frame) {
-    let buttons = footer_buttons(footer_area(frame.area()));
+pub(crate) fn render_buttons(frame: &mut Frame, canvas: Rect) {
+    let buttons = footer_buttons(footer_area(canvas));
     for button in &buttons {
         frame.render_widget(
             Paragraph::new(centered_line(
@@ -242,21 +270,26 @@ pub fn render_frame(
     flow: f32,
 ) {
     let area = frame.area();
+    let canvas = canvas_rect(area);
+    background::render_background(frame, area, tick);
+    frame.render_widget(Clear, canvas);
     frame.render_widget(
         Block::default().style(Style::default().bg(Color::Rgb(12, 14, 24)).fg(Color::White)),
-        area,
+        canvas,
     );
 
+    // 背景は50msごと、既存の演出は100ms相当を保つため2フレームに1回進める。
+    let animation_tick = tick / 2;
     if screen == Screen::Logo {
-        logo::render_logo(frame, inset(area, 2), flow, tick);
+        logo::render_logo(frame, inset(canvas, 2), flow, animation_tick);
         return;
     }
     if screen == Screen::Result {
-        result::render_result(frame, inset(area, 2), state, tick);
+        result::render_result(frame, inset(canvas, 2), state, animation_tick, canvas);
         return;
     }
 
-    let content = Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(area)[0];
+    let content = Layout::vertical([Constraint::Min(0), Constraint::Length(3)]).split(canvas)[0];
     let body = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).split(content);
     frame.render_widget(
         Paragraph::new(centered_line(
@@ -268,7 +301,7 @@ pub fn render_frame(
         body[0],
     );
     frame.render_widget(Paragraph::new(screen_lines(screen)), body[1]);
-    render_buttons(frame);
+    render_buttons(frame, canvas);
 }
 
 /// フル画面 UI のメインループ。bootstrap 状態を監視しながら入力を待つ。
@@ -278,21 +311,22 @@ pub async fn run(rx: watch::Receiver<ProgressState>) -> Result<()> {
     let mut screen = Screen::Logo;
     let mut tick = 0usize;
     let mut flow = 0.0f32;
-    let mut interval = tokio::time::interval(Duration::from_millis(100));
+    let mut interval = tokio::time::interval(Duration::from_millis(50));
 
     loop {
         let state = rx.borrow();
         let target = state.resolved() as f32 / state.stages.len().max(1) as f32;
         drop(state);
         if flow < target {
-            flow = (flow + 0.04).min(target);
+            flow = (flow + 0.02).min(target);
         }
         terminal.draw(|frame| {
             render_frame(frame, screen, &rx.borrow(), tick, flow);
         })?;
 
         let area = terminal.get_frame().area();
-        let buttons = footer_buttons(footer_area(area));
+        let canvas = canvas_rect(area);
+        let buttons = footer_buttons(footer_area(canvas));
         let input = tokio::task::spawn_blocking(|| -> Result<Option<Event>> {
             if event::poll(Duration::from_millis(80))? {
                 Ok(Some(event::read()?))
@@ -307,7 +341,7 @@ pub async fn run(rx: watch::Receiver<ProgressState>) -> Result<()> {
             }
             joined = input => {
                 if let Ok(Ok(Some(event))) = joined {
-                    let nav = event_to_nav(event, &buttons);
+                    let nav = event_to_nav(to_canvas_event(event, canvas), &buttons);
                     match navigate(screen, nav) {
                         Some(next) => screen = next,
                         None => break,

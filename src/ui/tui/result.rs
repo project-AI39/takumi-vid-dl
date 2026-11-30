@@ -273,7 +273,13 @@ fn render_section(frame: &mut Frame, area: Rect, title: &str, lines: Vec<Line<'s
 }
 
 /// bootstrap の確定結果を、ピクセル見出し・段階・Runtime・統計・操作ボタンで描画する。
-pub fn render_result(frame: &mut Frame, area: Rect, state: &ProgressState, tick: usize) {
+pub fn render_result(
+    frame: &mut Frame,
+    area: Rect,
+    state: &ProgressState,
+    tick: usize,
+    canvas: Rect,
+) {
     let _ = tick;
     let chunks = Layout::vertical([
         Constraint::Length(8),
@@ -364,5 +370,5 @@ pub fn render_result(frame: &mut Frame, area: Rect, state: &ProgressState, tick:
             frame.render_widget(Paragraph::new(line.clone()), *column);
         }
     }
-    render_buttons(frame);
+    render_buttons(frame, canvas);
 }
