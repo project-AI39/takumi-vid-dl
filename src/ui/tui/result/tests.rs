@@ -213,7 +213,8 @@ mod result_tests {
             })
             .unwrap();
         let buffer = terminal.backend().buffer();
-        let has_button = (0u16..100).any(|x| buffer[(x, 26)].bg == Color::LightMagenta);
+        let has_button = buffer[(2, 26)].bg == Color::Rgb(30, 34, 52)
+            || buffer[(92, 26)].bg == Color::Rgb(30, 34, 52);
         assert!(has_button, "footer buttons missing");
     }
 

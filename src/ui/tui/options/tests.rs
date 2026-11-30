@@ -94,7 +94,7 @@ mod options_tests {
     #[test]
     fn input_editing_supports_backspace_and_cursor() {
         let mut state = state();
-        state.focus = Focus::Input;
+        state.focus = Focus::Command;
         state.insert_char('a');
         state.insert_char('b');
         state.backspace();
@@ -120,7 +120,7 @@ mod options_tests {
             ),
             Nav::Stay
         );
-        assert_eq!(state.focus, Focus::Input);
+        assert_eq!(state.focus, Focus::Description);
 
         let areas = options_areas(area);
         let click = Event::Mouse(MouseEvent {
@@ -139,7 +139,7 @@ mod options_tests {
         let canvas = Rect::new(0, 0, 108, 34);
         let area = Rect::new(2, 2, 104, 28);
         let buttons = footer_buttons(footer_area(canvas));
-        state.focus = Focus::Input;
+        state.focus = Focus::Command;
         assert_eq!(
             handle_event(
                 &mut state,
@@ -160,7 +160,7 @@ mod options_tests {
             ),
             Nav::Quit
         );
-        state.focus = Focus::Input;
+        state.focus = Focus::Command;
         assert_eq!(
             handle_event(
                 &mut state,
@@ -211,20 +211,53 @@ mod options_tests {
     }
 
     #[test]
+    fn areas_are_centered_and_scrollbars_span_bodies() {
+        let area = Rect::new(0, 0, 108, 34);
+        let areas = options_areas(area);
+        assert_eq!(areas.list.width, (area.width - 1) / 2);
+        assert_eq!(areas.description.x, areas.list.x + areas.list.width + 1);
+        assert!(areas.command.height >= 3);
+
+        let state = state();
+        let backend = TestBackend::new(108, 34);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|frame| render_options(frame, area, &state, area))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let mut track_height = 0;
+        for y in areas.list.y + 1..areas.list.y + areas.list.height - 1 {
+            if buffer[(areas.list.right() - 1, y)].symbol() != " " {
+                track_height += 1;
+            }
+        }
+        assert!(
+            track_height >= areas.list.height - 2,
+            "scrollbar does not span the body"
+        );
+    }
+
+    #[test]
     fn render_shows_list_scrollbar_description_command_and_input() {
         let mut state = state();
         state.insert_char('x');
         let backend = TestBackend::new(108, 34);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal
-            .draw(|frame| render_options(frame, Rect::new(0, 0, 108, 34), &state))
+            .draw(|frame| {
+                render_options(
+                    frame,
+                    Rect::new(0, 0, 108, 34),
+                    &state,
+                    Rect::new(0, 0, 108, 34),
+                )
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
+
         assert!(text.contains("OPTIONS"));
         assert!(text.contains("--format"));
-        assert!(text.contains("COMMAND"));
-        assert!(text.contains("INPUT"));
         assert!(text.contains("yt-dlp"));
         assert!(text.contains('│') || text.contains('█'));
     }

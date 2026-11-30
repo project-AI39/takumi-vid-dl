@@ -18,7 +18,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use ratatui::{Frame, Terminal};
 use tokio::sync::{mpsc, watch};
 
@@ -105,7 +105,7 @@ pub fn advance_after_bootstrap(screen: Screen, state: &ProgressState, flow: f32)
     }
 }
 
-const BUTTON_WIDTH: u16 = 18;
+const BUTTON_WIDTH: u16 = 8;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Button {
@@ -114,23 +114,26 @@ pub struct Button {
     pub area: Rect,
 }
 
-/// フッターの3ボタン。キー操作と同じ領域をマウス判定にも使う。
-pub fn footer_buttons(area: Rect) -> [Button; 3] {
-    let labels = ["[ Enter 次へ ]", "[ Esc 戻る ]", "[ q 終了 ]"];
-    let navs = [Nav::Next, Nav::Back, Nav::Quit];
-    let total = BUTTON_WIDTH * 3 + 2;
-    let start = area.x + area.width.saturating_sub(total) / 2;
+/// キャンバス下部の左右端に置く2ボタン。
+pub fn footer_buttons(area: Rect) -> [Button; 2] {
     let row = area.y + area.height.saturating_sub(2);
-    std::array::from_fn(|index| Button {
-        label: labels[index],
-        nav: navs[index],
-        area: Rect::new(
-            start + (BUTTON_WIDTH + 1) * index as u16,
-            row,
-            BUTTON_WIDTH,
-            1,
-        ),
-    })
+    [
+        Button {
+            label: " Back ",
+            nav: Nav::Back,
+            area: Rect::new(area.x + 1, row, BUTTON_WIDTH, 1),
+        },
+        Button {
+            label: " Next ",
+            nav: Nav::Next,
+            area: Rect::new(
+                area.x + area.width.saturating_sub(BUTTON_WIDTH + 1),
+                row,
+                BUTTON_WIDTH,
+                1,
+            ),
+        },
+    ]
 }
 
 /// 端末座標のマウスイベントをキャンバス座標へ変換する。
@@ -146,7 +149,7 @@ pub fn to_canvas_event(event: Event, canvas: Rect) -> Event {
 }
 
 /// キーイベントと左クリックを同じ `Nav` へ変換する。
-pub fn event_to_nav(event: Event, buttons: &[Button; 3]) -> Nav {
+pub fn event_to_nav(event: Event, buttons: &[Button; 2]) -> Nav {
     match event {
         Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
             KeyCode::Enter => Nav::Next,
@@ -254,13 +257,23 @@ fn screen_lines(screen: Screen) -> Vec<Line<'static>> {
 
 /// 下端の操作ボタンを描画する。結果画面と共通で使用する。
 pub(crate) fn render_buttons(frame: &mut Frame, canvas: Rect) {
+    render_buttons_active(frame, canvas, None);
+}
+
+/// アクティブなボタンだけ枠色を変えて描画する。
+pub(crate) fn render_buttons_active(frame: &mut Frame, canvas: Rect, active: Option<Nav>) {
     let buttons = footer_buttons(footer_area(canvas));
     for button in &buttons {
+        let style = if active == Some(button.nav) {
+            Style::default()
+                .fg(Color::Black)
+                .bg(Color::LightMagenta)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(Color::White).bg(Color::Rgb(30, 34, 52))
+        };
         frame.render_widget(
-            Paragraph::new(centered_line(
-                button.label,
-                Style::default().fg(Color::Black).bg(Color::LightMagenta),
-            )),
+            Paragraph::new(centered_line(button.label, style)),
             button.area,
         );
     }
@@ -280,7 +293,11 @@ pub fn render_frame(
     background::render_background(frame, area, tick);
     frame.render_widget(Clear, canvas);
     frame.render_widget(
-        Block::default().style(Style::default().bg(Color::Rgb(12, 14, 24)).fg(Color::White)),
+        Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Double)
+            .border_style(Style::default().fg(Color::White))
+            .style(Style::default().bg(Color::Rgb(12, 14, 24)).fg(Color::White)),
         canvas,
     );
 
@@ -295,7 +312,7 @@ pub fn render_frame(
         return;
     }
     if screen == Screen::Options {
-        options::render_options(frame, inset(canvas, 2), options);
+        options::render_options(frame, inset(canvas, 2), options, canvas);
         render_buttons(frame, canvas);
         return;
     }

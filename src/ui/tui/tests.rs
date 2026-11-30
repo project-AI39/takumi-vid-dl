@@ -144,9 +144,9 @@ mod tui_tests {
                     "missing braille art on logo"
                 );
                 assert!(!compact.contains("LOGO"));
-                assert!(!compact.contains("[Enter次へ]"));
-                assert!(!compact.contains("[Esc戻る]"));
-                assert!(!compact.contains("[q終了]"));
+                assert!(!compact.contains("Next"));
+                assert!(!compact.contains("Back"));
+                assert!(!compact.contains("Next"));
                 continue;
             }
             if screen == Screen::Result {
@@ -164,15 +164,15 @@ mod tui_tests {
                 );
             }
             assert!(
-                compact.contains("[Enter次へ]"),
+                compact.contains("Next"),
                 "missing next button for {screen:?}: {text}"
             );
             assert!(
-                compact.contains("[Esc戻る]"),
+                compact.contains("Back"),
                 "missing back button for {screen:?}"
             );
             assert!(
-                compact.contains("[q終了]"),
+                compact.contains("Next"),
                 "missing quit button for {screen:?}"
             );
             if screen != Screen::Result && screen != Screen::Options {
@@ -185,7 +185,7 @@ mod tui_tests {
     }
 
     #[test]
-    fn full_screen_has_no_panel_border_and_footer_stays_at_bottom() {
+    fn canvas_has_double_border_and_corner_buttons() {
         let backend = TestBackend::new(100, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         let state = ProgressState::default();
@@ -211,10 +211,9 @@ mod tui_tests {
             );
         }
         let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
-        assert!(!text.contains('╔'), "panel border still rendered");
-        assert!(!text.contains('═'), "panel border still rendered");
-        let logo_has_button =
-            (22u16..40).any(|column| buffer[(column, 22)].bg == Color::LightMagenta);
+        assert!(text.contains('╔'), "canvas double border missing");
+        assert!(text.contains('═'), "canvas double border missing");
+        let logo_has_button = buffer[(2, 22)].bg == Color::LightMagenta;
         assert!(!logo_has_button, "logo screen must not have footer buttons");
 
         terminal
@@ -230,12 +229,20 @@ mod tui_tests {
             })
             .unwrap();
         let buffer = terminal.backend().buffer();
-        let has_button = (22u16..40).any(|column| buffer[(column, 22)].bg == Color::LightMagenta);
-        assert!(has_button, "footer button missing on options screen");
+        assert_eq!(
+            buffer[(2, 22)].bg,
+            Color::Rgb(30, 34, 52),
+            "Back button missing on options screen"
+        );
+        assert_eq!(
+            buffer[(92, 22)].bg,
+            Color::Rgb(30, 34, 52),
+            "Next button missing on options screen"
+        );
     }
 
     #[test]
-    fn logo_keeps_two_cell_margin_on_all_sides() {
+    fn logo_draws_inside_the_canvas_border() {
         let backend = TestBackend::new(100, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         let state = ProgressState::default();
@@ -252,20 +259,14 @@ mod tui_tests {
             })
             .unwrap();
         let buffer = terminal.backend().buffer();
-        for x in 0u16..100 {
-            assert_eq!(buffer[(x, 0)].symbol(), " ");
-            assert_eq!(buffer[(x, 1)].symbol(), " ");
-            assert_eq!(buffer[(x, 23)].symbol(), " ");
-            assert_eq!(buffer[(x, 22)].symbol(), " ");
-        }
-        for y in 0u16..24 {
-            assert_eq!(buffer[(0, y)].symbol(), " ");
-            assert_eq!(buffer[(1, y)].symbol(), " ");
-            assert_eq!(buffer[(99, y)].symbol(), " ");
-            assert_eq!(buffer[(98, y)].symbol(), " ");
-        }
-        let has_drawing = (2u16..98).any(|x| buffer[(x, 21)].symbol() != " ");
-        assert!(has_drawing, "logo must draw right up to the inner margin");
+        assert_eq!(buffer[(0, 12)].symbol(), "║");
+        assert_eq!(buffer[(99, 12)].symbol(), "║");
+        assert_eq!(buffer[(50, 0)].symbol(), "═");
+        assert_eq!(buffer[(50, 23)].symbol(), "═");
+        assert_eq!(buffer[(1, 12)].symbol(), " ");
+        assert_eq!(buffer[(50, 1)].symbol(), " ");
+        let has_drawing = (2u16..98).any(|x| (2u16..22).any(|y| buffer[(x, y)].symbol() != " "));
+        assert!(has_drawing, "logo art missing inside canvas");
     }
 
     #[test]
@@ -304,7 +305,7 @@ mod tui_tests {
             buttons[0].area.y + canvas.y,
         );
         let nav = event_to_nav(to_canvas_event(absolute, canvas), &buttons);
-        assert_eq!(nav, Nav::Next);
+        assert_eq!(nav, Nav::Back);
     }
 
     #[test]
