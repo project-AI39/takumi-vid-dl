@@ -2,14 +2,14 @@ use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result};
-use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
-use ratatui::layout::{Constraint, Layout, Position, Rect};
+use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 use ratatui::Frame;
 
-use super::{render_buttons_active, Button, Nav};
+use super::Nav;
 
 #[cfg(test)]
 mod tests;
@@ -118,8 +118,6 @@ pub enum Focus {
     List,
     Description,
     Command,
-    Back,
-    Next,
 }
 
 impl Focus {
@@ -127,9 +125,15 @@ impl Focus {
         match self {
             Self::List => Self::Description,
             Self::Description => Self::Command,
-            Self::Command => Self::Back,
-            Self::Back => Self::Next,
-            Self::Next => Self::List,
+            Self::Command => Self::List,
+        }
+    }
+
+    fn key_hint(self) -> &'static str {
+        match self {
+            Self::List => "Tab  space  ↑  ↓  esc  enter",
+            Self::Description => "Tab  ↑  ↓  esc  enter",
+            Self::Command => "Tab  ←  →  text  esc  enter",
         }
     }
 }
@@ -432,11 +436,10 @@ fn command_lines(state: &OptionsState, width: usize) -> Vec<String> {
     crate::ui::wrap_text(&input, width.max(1))
 }
 
-fn render_command(frame: &mut Frame, area: Rect, state: &OptionsState) {
+fn render_command(frame: &mut Frame, area: Rect, state: &OptionsState, tick: usize) {
     let inner = framed(frame, area, state.focus == Focus::Command);
     let width = inner.width as usize;
     let lines = command_lines(state, width);
-    let chars = state.chars();
     let mut consumed = 0usize;
     for (row, text) in lines.iter().enumerate() {
         if row >= inner.height as usize {
@@ -453,14 +456,14 @@ fn render_command(frame: &mut Frame, area: Rect, state: &OptionsState) {
                 })
                 .unwrap_or(false);
             let cursor = state.focus == Focus::Command && index == state.cursor + "yt-dlp ".len();
-            let style = if selected || cursor {
+            let blinking_cursor = cursor && tick % 2 == 0;
+            let style = if selected || blinking_cursor {
                 Style::default().fg(Color::Black).bg(Color::LightMagenta)
             } else {
                 Style::default().fg(Color::White)
             };
             spans.push(Span::styled(ch.to_string(), style));
         }
-        let _ = &chars;
         frame.render_widget(
             Paragraph::new(Line::from(spans)),
             Rect::new(inner.x, inner.y + row as u16, inner.width, 1),
@@ -469,7 +472,13 @@ fn render_command(frame: &mut Frame, area: Rect, state: &OptionsState) {
 }
 
 /// オプション画面を描画する。
-pub fn render_options(frame: &mut Frame, area: Rect, state: &OptionsState, canvas: Rect) {
+pub fn render_options(
+    frame: &mut Frame,
+    area: Rect,
+    state: &OptionsState,
+    canvas: Rect,
+    tick: usize,
+) {
     let rows = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
@@ -488,52 +497,20 @@ pub fn render_options(frame: &mut Frame, area: Rect, state: &OptionsState, canva
     let areas = options_areas(area);
     render_list(frame, areas.list, state);
     render_description(frame, areas.description, state);
-    render_command(frame, areas.command, state);
-    let active = match state.focus {
-        Focus::Back => Some(Nav::Back),
-        Focus::Next => Some(Nav::Next),
-        _ => None,
-    };
-    render_buttons_active(frame, canvas, active);
+    render_command(frame, areas.command, state, tick);
+    let hint = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(canvas)[1];
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            state.focus.key_hint(),
+            Style::default().fg(Color::Gray),
+        )))
+        .centered(),
+        hint,
+    );
 }
 
-fn set_command_cursor(state: &mut OptionsState, area: Rect, column: u16, row: u16) {
-    let inner = framed_dummy(area);
-    if row < inner.y || row >= inner.y + inner.height {
-        return;
-    }
-    let width = inner.width as usize;
-    let lines = command_lines(state, width);
-    let line_index = (row - inner.y) as usize;
-    if line_index >= lines.len() {
-        return;
-    }
-    let mut index = lines[..line_index]
-        .iter()
-        .map(|line| line.chars().count())
-        .sum::<usize>();
-    index = index.saturating_add((column.saturating_sub(inner.x)) as usize);
-    state.cursor = index
-        .saturating_sub("yt-dlp ".len())
-        .min(state.chars().len());
-}
-
-fn framed_dummy(area: Rect) -> Rect {
-    Rect::new(
-        area.x + 1,
-        area.y + 1,
-        area.width.saturating_sub(2),
-        area.height.saturating_sub(2),
-    )
-}
-
-/// キー／マウスイベントをオプション画面の操作へ変換する。
-pub fn handle_event(
-    state: &mut OptionsState,
-    event: crossterm::event::Event,
-    area: Rect,
-    buttons: &[Button; 2],
-) -> Nav {
+/// キーイベントをオプション画面の操作へ変換する。
+pub fn handle_event(state: &mut OptionsState, event: crossterm::event::Event) -> Nav {
     match event {
         crossterm::event::Event::Key(key) if key.kind == KeyEventKind::Press => {
             if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -555,12 +532,12 @@ pub fn handle_event(
                         state.move_selection(1);
                         Nav::Stay
                     }
-                    KeyCode::Enter => {
+                    KeyCode::Char(' ') => {
                         state.insert_selected();
                         Nav::Stay
                     }
+                    KeyCode::Enter => Nav::Next,
                     KeyCode::Esc => Nav::Back,
-                    KeyCode::Char('q') => Nav::Quit,
                     _ => Nav::Stay,
                 },
                 Focus::Description => match key.code {
@@ -572,8 +549,8 @@ pub fn handle_event(
                         state.scroll_description(1, 8);
                         Nav::Stay
                     }
+                    KeyCode::Enter => Nav::Next,
                     KeyCode::Esc => Nav::Back,
-                    KeyCode::Char('q') => Nav::Quit,
                     _ => Nav::Stay,
                 },
                 Focus::Command => match key.code {
@@ -589,10 +566,7 @@ pub fn handle_event(
                         state.move_right();
                         Nav::Stay
                     }
-                    KeyCode::Enter => {
-                        state.commit_token();
-                        Nav::Stay
-                    }
+                    KeyCode::Enter => Nav::Next,
                     KeyCode::Esc => Nav::Back,
                     KeyCode::Char(ch) => {
                         state.insert_char(ch);
@@ -600,74 +574,7 @@ pub fn handle_event(
                     }
                     _ => Nav::Stay,
                 },
-                Focus::Back => match key.code {
-                    KeyCode::Enter => Nav::Back,
-                    KeyCode::Esc => Nav::Back,
-                    _ => Nav::Stay,
-                },
-                Focus::Next => match key.code {
-                    KeyCode::Enter => Nav::Next,
-                    KeyCode::Esc => Nav::Back,
-                    _ => Nav::Stay,
-                },
             }
-        }
-        crossterm::event::Event::Mouse(mouse)
-            if mouse.kind == MouseEventKind::Down(MouseButton::Left) =>
-        {
-            let areas = options_areas(area);
-            let position = Position::new(mouse.column, mouse.row);
-            for button in buttons {
-                if button.area.contains(position) {
-                    state.focus = if button.nav == Nav::Back {
-                        Focus::Back
-                    } else {
-                        Focus::Next
-                    };
-                    return Nav::Stay;
-                }
-            }
-            if areas.list.contains(position) {
-                state.focus = Focus::List;
-                let inner = framed_dummy(areas.list);
-                if mouse.column == inner.right() {
-                    let total = state.entries.len().max(1);
-                    let track = inner.height.max(1) as usize;
-                    let target = ((mouse.row - inner.y) as usize * total) / track;
-                    state.scroll = target.min(state.entries.len().saturating_sub(LIST_ROWS));
-                } else if mouse.row >= inner.y {
-                    let row = (mouse.row - inner.y) as usize;
-                    if row < LIST_ROWS {
-                        let index = state.scroll + row;
-                        if index < state.entries.len() {
-                            state.selected = index;
-                        }
-                    }
-                }
-                return Nav::Stay;
-            }
-            if areas.description.contains(position) {
-                state.focus = Focus::Description;
-                let inner = framed_dummy(areas.description);
-                if mouse.column == inner.right() {
-                    let total = state
-                        .entries
-                        .get(state.selected)
-                        .map(|entry| entry.description.len() + 4)
-                        .unwrap_or(1)
-                        .max(1);
-                    let track = inner.height.max(1) as usize;
-                    let target = ((mouse.row - inner.y) as usize * total) / track;
-                    state.description_scroll = target.min(total.saturating_sub(track));
-                }
-                return Nav::Stay;
-            }
-            if areas.command.contains(position) {
-                state.focus = Focus::Command;
-                set_command_cursor(state, areas.command, mouse.column, mouse.row);
-                return Nav::Stay;
-            }
-            Nav::Stay
         }
         _ => Nav::Stay,
     }

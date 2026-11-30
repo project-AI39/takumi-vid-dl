@@ -136,6 +136,13 @@ pub fn footer_buttons(area: Rect) -> [Button; 2] {
     ]
 }
 
+fn is_click(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Mouse(mouse) if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+    )
+}
+
 /// 端末座標のマウスイベントをキャンバス座標へ変換する。
 pub fn to_canvas_event(event: Event, canvas: Rect) -> Event {
     match event {
@@ -312,8 +319,7 @@ pub fn render_frame(
         return;
     }
     if screen == Screen::Options {
-        options::render_options(frame, inset(canvas, 2), options, canvas);
-        render_buttons(frame, canvas);
+        options::render_options(frame, inset(canvas, 2), options, canvas, animation_tick);
         return;
     }
 
@@ -394,13 +400,20 @@ pub async fn run(rx: watch::Receiver<ProgressState>, ytdlp_path: PathBuf) -> Res
             }
             received = event_rx.recv() => {
                 if let Some(mut event) = received {
-                    // キーのリピートが溜まっても1フレームに1回だけ反映する。
-                    while let Ok(latest) = event_rx.try_recv() {
-                        event = latest;
+                    // キーのリピートは最新1件だけを反映するが、クリックの Down は
+                    // 直後の Up に上書きすると当たり判定が失われるので優先して残す。
+                    let mut has_click = is_click(&event);
+                    while let Ok(next) = event_rx.try_recv() {
+                        if is_click(&next) {
+                            event = next;
+                            has_click = true;
+                        } else if !has_click {
+                            event = next;
+                        }
                     }
                     let event = to_canvas_event(event, canvas);
                     let nav = if screen == Screen::Options {
-                        options::handle_event(&mut options, event, inset(canvas, 2), &buttons)
+                        options::handle_event(&mut options, event)
                     } else {
                         event_to_nav(event, &buttons)
                     };

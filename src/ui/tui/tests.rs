@@ -163,18 +163,16 @@ mod tui_tests {
                     "missing title for {screen:?}"
                 );
             }
-            assert!(
-                compact.contains("Next"),
-                "missing next button for {screen:?}: {text}"
-            );
-            assert!(
-                compact.contains("Back"),
-                "missing back button for {screen:?}"
-            );
-            assert!(
-                compact.contains("Next"),
-                "missing quit button for {screen:?}"
-            );
+            if screen != Screen::Options {
+                assert!(
+                    compact.contains("Next"),
+                    "missing next button for {screen:?}: {text}"
+                );
+                assert!(
+                    compact.contains("Back"),
+                    "missing back button for {screen:?}"
+                );
+            }
             if screen != Screen::Result && screen != Screen::Options {
                 assert!(
                     compact.contains("（仮画面）"),
@@ -229,15 +227,10 @@ mod tui_tests {
             })
             .unwrap();
         let buffer = terminal.backend().buffer();
-        assert_eq!(
-            buffer[(2, 22)].bg,
-            Color::Rgb(30, 34, 52),
-            "Back button missing on options screen"
-        );
-        assert_eq!(
-            buffer[(92, 22)].bg,
-            Color::Rgb(30, 34, 52),
-            "Next button missing on options screen"
+        let text: String = buffer.content().iter().map(|cell| cell.symbol()).collect();
+        assert!(
+            text.contains("Tab"),
+            "key help line missing on options screen"
         );
     }
 
