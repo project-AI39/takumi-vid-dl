@@ -26,9 +26,17 @@
 - [x] 1.16 説明にもスクロールバーを追加し、一覧と説明のスクロールバーをドラッグ／クリックで操作する。verify: スクロール位置が変化する unit test が pass すること
 - [x] 1.17 下部ボタンを `Back`（左端）と `Next`（右端）の英語2つに変更し、Quit ボタンを削除する。verify: `TestBackend` で2ボタンと位置が確認できる unit test が pass すること
 
+- [x] 1.18 イベント間引きでクリックの Down が Up に上書きされる問題を修正し、一覧・説明・コマンドの枠線を含む全域を1クリックでアクティブ化する。verify: Down+Up が連続しても Down が処理され、各領域の枠線クリックでフォーカスが変わる unit test が pass すること
+
+- [x] 1.19 マウス制御を全て廃止し、Tab とキーのみでアクティブ要素を切り替える。ボタンはキーで選択・実行し、クリック判定コードを削除する。verify: マウスイベントに依存せず3要素とボタンを操作できる unit test が pass すること
+
+- [x] 1.20 Tab を一覧・説明・コマンドの3要素だけに限定し、Bottom 行に利用可能なキー（esc / enter / Tab / space / ↑ / ↓ / → / ←）をフォーカス別に表示する。verify: Tab が3要素で循環し、キー説明行が変化する unit test が pass すること
+- [x] 1.21 一覧で Space を押すと選択項目がコマンド末尾へ追加される。verify: Space 挿入と Enter で次画面へ進む unit test が pass すること
+- [x] 1.22 コマンド欄の現在位置を点滅表示し、文字／Backspace／左右キーで編集できるようにする。verify: 点滅フレームと編集結果を検証する unit test が pass すること
+
 ## 2. ゲートと実機確認
 
-- [x] 2.1 S1 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 168件以上 pass / `openspec validate --all --strict` pass であること — PASS（fmt 0 / warning 0 / unit 178 / validate 7件（レイアウト再設計後））
+- [x] 2.1 S1 ゲートを実行し、結果を task 行へ追記する。verify: `cargo fmt --check` exit 0 / `cargo build` warning 0 / `cargo test` unit 168件以上 pass / `openspec validate --all --strict` pass であること — PASS（fmt 0 / warning 0 / unit 182 / validate 7件（キー操作再設計後））
 - [x] 2.2 実端末でオプション画面を確認し、結果を task 行へ追記する。verify: 250項目の一覧が10行でスクロールでき、説明・コマンド・入力が表示され、Tab／クリック／挿入が動作すること。ユーザー確認による — PASS（入力取りこぼしと長押し残りを修正後、すべて動作）
 
 ## Workflow follow-up
