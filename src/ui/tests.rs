@@ -326,7 +326,7 @@ async fn ascii_lines_print_banner_summary_command_and_status_in_order() {
     let command = output.find("yt-dlp URL").unwrap();
     let result = output.find("RESULT").unwrap();
     assert!(runtime < command && command < result, "{output}");
-    assert!(output.contains("download      :"), "{output}");
+    assert!(output.contains("finished:"), "{output}");
     assert!(output.trim_end().ends_with("="), "{output}");
     assert!(output.is_ascii());
 }

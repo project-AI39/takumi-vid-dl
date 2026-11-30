@@ -354,28 +354,25 @@ async fn run_ascii_lines<W: Write>(
             }
             writeln!(writer, "")?;
             writeln!(writer, "{}", section_header("RESULT"))?;
-            let status = if final_state.failed() { "FAILED" } else { "OK" };
             let finished = finished_at.clone().unwrap_or_else(now_string);
-            if let Some(error) = &final_state.error {
-                writeln!(
-                    writer,
-                    "  RES  | status        : {}     finished: {}",
-                    status, finished
-                )?;
-                writeln!(writer, "           reason: {}", error)?;
-            } else {
-                writeln!(
-                    writer,
-                    "  RES  | status        : {}     finished: {}",
-                    status, finished
-                )?;
-            }
-            if let Some(label) = final_state
+            let status = if final_state.error.is_some() {
+                "FAILED".to_string()
+            } else if let Some(label) = final_state
                 .download
                 .as_ref()
                 .and_then(|download| download.result.clone())
             {
-                writeln!(writer, "  RES  | download      : {}", label)?;
+                label
+            } else {
+                "OK".to_string()
+            };
+            writeln!(
+                writer,
+                "  RES  | {:<14} : {:<6} finished: {}",
+                "status", status, finished
+            )?;
+            if let Some(error) = &final_state.error {
+                writeln!(writer, "           reason: {}", error)?;
             }
             writeln!(writer, "{}", "=".repeat(ASCII_WIDTH))?;
             break;
@@ -404,17 +401,7 @@ fn section_header(name: &str) -> String {
 }
 
 fn preflight_row(label: &str, desc: &str, status: &str) -> String {
-    let marker = format!("[ {} ]", status);
-    let prefix = format!("  CHK  | {:<14} : {}", label, desc);
-    let marker_width = 9usize;
-    let dots = ASCII_WIDTH.saturating_sub(prefix.len() + 1 + 1 + marker_width);
-    format!(
-        "{} {} {:>width$}",
-        prefix,
-        ".".repeat(dots),
-        marker,
-        width = marker_width
-    )
+    format!("  CHK  | {:<14} : {:<40} [ {} ]", label, desc, status)
 }
 
 fn stage_preflight(stage: Stage) -> (&'static str, &'static str) {
