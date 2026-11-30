@@ -297,9 +297,12 @@ async fn ascii_lines_use_plain_stage_markers() {
     run_ascii_lines(&mut rx, &mut buffer).await.unwrap();
     let output = String::from_utf8(buffer).unwrap();
     assert!(output.contains("[ OK ]"), "{output}");
-    assert!(output.contains("OS detection"), "{output}");
+    assert!(output.contains("detecting host platform"), "{output}");
     assert!(output.contains("[ ERROR ]"), "{output}");
-    assert!(output.contains("Runtime download"), "{output}");
+    assert!(
+        output.contains("Runtime download") || output.contains("runtime dl"),
+        "{output}"
+    );
     assert!(output.contains("network down"), "{output}");
     assert!(output.is_ascii());
 }
@@ -318,16 +321,13 @@ async fn ascii_lines_print_banner_summary_command_and_status_in_order() {
     run_ascii_lines(&mut rx, &mut buffer).await.unwrap();
     let output = String::from_utf8(buffer).unwrap();
 
-    assert!(output.starts_with("+"), "{output}");
-    let summary = output.find("READY").unwrap();
+    assert!(output.starts_with("="), "{output}");
+    let runtime = output.find("RUNTIME").unwrap();
     let command = output.find("yt-dlp URL").unwrap();
-    let status = output.find("Download status: OK").unwrap();
-    assert!(summary < command && command < status, "{output}");
-    assert!(
-        output.trim_end().ends_with("Download status: OK"),
-        "{output}"
-    );
-    assert!(output.contains("[########################]"), "{output}");
+    let result = output.find("RESULT").unwrap();
+    assert!(runtime < command && command < result, "{output}");
+    assert!(output.contains("download      :"), "{output}");
+    assert!(output.trim_end().ends_with("="), "{output}");
     assert!(output.is_ascii());
 }
 
@@ -380,7 +380,7 @@ fn plain_sink_writes_all_lines_and_counts_stderr() {
     assert!(out.contains("line0"));
     assert!(out.contains("line11"));
     assert!(!out.contains('\x1b'));
-    assert_eq!(err, "WARNING: x\n");
+    assert_eq!(err, "  LOG  | WARNING: x\n");
     assert_eq!(sink.stderr_lines(), 1);
 }
 
@@ -401,7 +401,7 @@ fn plain_sink_keeps_utf8_text_verbatim() {
     let sink = PlainLineSink::new(Vec::new(), Vec::new());
     sink.line("ダウンロード: 動画.webm", false);
     let out = String::from_utf8(sink.out.borrow().clone()).unwrap();
-    assert_eq!(out, "ダウンロード: 動画.webm\n");
+    assert_eq!(out, "  LOG  | ダウンロード: 動画.webm\n");
 }
 
 #[test]

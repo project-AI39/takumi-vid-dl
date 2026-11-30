@@ -109,6 +109,10 @@ fn result_rows(ctx: &BootstrapContext) -> Vec<ResultRow> {
             key: ResultKey::RuntimeDirectory,
             value: ctx.workspace.runtime_root.display().to_string(),
         },
+        ResultRow {
+            key: ResultKey::YtdlpDirectory,
+            value: ctx.workspace.paths.ytdlp_dir.display().to_string(),
+        },
     ];
     if let Some(versions) = &ctx.versions {
         for version in versions {

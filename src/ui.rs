@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::io::{stdout, Write};
 use std::time::Duration;
+use time::OffsetDateTime;
 
 use anyhow::Result;
 use tokio::sync::watch;
@@ -9,6 +10,7 @@ use crate::core::output::LineSink;
 use crate::core::progress::{
     DownloadIssueLevel, EventSink, ProgressEvent, ProgressState, Stage, StageStatus,
 };
+use crate::core::result::ResultKey;
 pub mod render;
 pub mod tui;
 pub use render::*;
@@ -169,9 +171,9 @@ impl<W: Write, E: Write> LineSink for PlainLineSink<W, E> {
         let clean = strip_ansi(text);
         if stderr {
             self.stderr_lines.set(self.stderr_lines.get() + 1);
-            let _ = writeln!(self.err.borrow_mut(), "{clean}");
+            let _ = writeln!(self.err.borrow_mut(), "  LOG  | {clean}");
         } else {
-            let _ = writeln!(self.out.borrow_mut(), "{clean}");
+            let _ = writeln!(self.out.borrow_mut(), "  LOG  | {clean}");
         }
     }
 }
@@ -256,13 +258,22 @@ async fn run_ascii_lines<W: Write>(
     rx: &mut watch::Receiver<ProgressState>,
     writer: &mut W,
 ) -> Result<()> {
-    for line in ascii_banner_lines() {
-        writeln!(writer, "{line}")?;
-    }
-    writeln!(writer, "{}", ascii_divider("bootstrap"))?;
+    let started = now_string();
+    writeln!(writer, "{}", "=".repeat(ASCII_WIDTH))?;
+    writeln!(
+        writer,
+        "  TAKUMI VID DL  {}   |   mode: cli   |   started: {}",
+        render::VERSION,
+        started
+    )?;
+    writeln!(writer, "{}", "=".repeat(ASCII_WIDTH))?;
+    writeln!(writer)?;
+    writeln!(writer, "{}", section_header("PREFLIGHT"))?;
+
     let mut printed = vec![false; Stage::ALL.len()];
-    let mut result_printed = false;
+    let mut runtime_printed = false;
     let mut command_printed = false;
+    let mut finished_at: Option<String> = None;
 
     loop {
         {
@@ -271,58 +282,97 @@ async fn run_ascii_lines<W: Write>(
                 if printed[index] {
                     continue;
                 }
+                let (label, desc) = stage_preflight(*stage);
                 match status {
                     StageStatus::Success => {
-                        writeln!(writer, "{:<9} {}", "[ OK ]", stage.label())?;
+                        writeln!(writer, "{}", preflight_row(label, desc, "OK"))?;
                         printed[index] = true;
                     }
                     StageStatus::Failed(reason) => {
-                        writeln!(writer, "{:<9} {}: {}", "[ ERROR ]", stage.label(), reason)?;
+                        writeln!(writer, "{}", preflight_row(label, desc, "ERROR"))?;
+                        writeln!(writer, "           reason: {}", reason)?;
                         printed[index] = true;
                     }
                     _ => {}
                 }
             }
-            if state.finished && !result_printed {
-                writeln!(writer, "{}", ascii_divider("runtime"))?;
+            if state.finished && !runtime_printed {
+                finished_at = Some(now_string());
+                writeln!(writer, "{}", section_header("RUNTIME"))?;
                 if let Some(result) = &state.result {
                     for row in &result.rows {
-                        writeln!(
-                            writer,
-                            "{}",
-                            ascii_field(row.key.cli_label(), row.display_value())
-                        )?;
+                        let label = match row.key {
+                            ResultKey::RuntimeDirectory => "runtime dir",
+                            ResultKey::YtdlpDirectory => "yt-dlp dir",
+                            _ => row.key.cli_label(),
+                        };
+                        writeln!(writer, "  ENV  | {:<14} : {}", label, row.display_value())?;
                     }
                 }
                 if let Some(error) = &state.error {
-                    writeln!(writer, "{:<9} {}", "[ ERROR ]", error)?;
-                } else {
-                    writeln!(writer, "{}", ascii_divider("status"))?;
-                    writeln!(writer, "{}", ascii_summary(&state))?;
+                    writeln!(writer, "  RES  | status        : FAILED")?;
+                    writeln!(writer, "           reason: {}", error)?;
                 }
-                result_printed = true;
+                runtime_printed = true;
             }
             if !command_printed {
                 if let Some(download) = &state.download {
-                    writeln!(writer, "{}", ascii_divider("yt-dlp"))?;
-                    for line in &download.command_lines {
-                        writeln!(writer, "{line}")?;
+                    writeln!(writer, "{}", section_header("COMMAND"))?;
+                    if let Some(first) = download.command_lines.first() {
+                        writeln!(writer, "  CMD  | exec          : {}", first)?;
                     }
+                    for line in download.command_lines.iter().skip(1) {
+                        writeln!(writer, "         {}", line)?;
+                    }
+                    writeln!(writer, "{}", section_header("LOG"))?;
                     command_printed = true;
                 }
             }
         }
         writer.flush()?;
         if rx.changed().await.is_err() {
-            let label = rx
-                .borrow()
+            let final_state = rx.borrow();
+            if !runtime_printed {
+                if let Some(result) = &final_state.result {
+                    writeln!(writer, "{}", section_header("RUNTIME"))?;
+                    for row in &result.rows {
+                        let label = match row.key {
+                            ResultKey::RuntimeDirectory => "runtime dir",
+                            ResultKey::YtdlpDirectory => "yt-dlp dir",
+                            _ => row.key.cli_label(),
+                        };
+                        writeln!(writer, "  ENV  | {:<14} : {}", label, row.display_value())?;
+                    }
+                }
+                if finished_at.is_none() {
+                    finished_at = Some(now_string());
+                }
+            }
+            writeln!(writer, "{}", section_header("RESULT"))?;
+            let status = if final_state.failed() { "FAILED" } else { "OK" };
+            let finished = finished_at.clone().unwrap_or_else(now_string);
+            if let Some(error) = &final_state.error {
+                writeln!(
+                    writer,
+                    "  RES  | status        : {}     finished: {}",
+                    status, finished
+                )?;
+                writeln!(writer, "           reason: {}", error)?;
+            } else {
+                writeln!(
+                    writer,
+                    "  RES  | status        : {}     finished: {}",
+                    status, finished
+                )?;
+            }
+            if let Some(label) = final_state
                 .download
                 .as_ref()
-                .and_then(|download| download.result.clone());
-            if let Some(label) = label {
-                writeln!(writer, "Download status: {label}")?;
-                writer.flush()?;
+                .and_then(|download| download.result.clone())
+            {
+                writeln!(writer, "  RES  | download      : {}", label)?;
             }
+            writeln!(writer, "{}", "=".repeat(ASCII_WIDTH))?;
             break;
         }
     }
@@ -330,47 +380,49 @@ async fn run_ascii_lines<W: Write>(
 }
 
 pub const ASCII_WIDTH: usize = 80;
-const METER_WIDTH: usize = 24;
 
-fn ascii_banner_lines() -> Vec<String> {
-    let title = format!("TAKUMI VID DL {}", render::VERSION);
-    let inner = ASCII_WIDTH - 2;
-    vec![
-        format!("+{}+", "-".repeat(inner)),
-        format!("| {:<width$} |", title, width = inner - 2),
-        format!("+{}+", "-".repeat(inner)),
-    ]
+fn now_string() -> String {
+    let format = time::format_description::parse_borrowed::<2>(
+        "[year]-[month]-[day] [hour]:[minute]:[second]",
+    )
+    .unwrap();
+    OffsetDateTime::now_local()
+        .ok()
+        .and_then(|dt| dt.format(&format).ok())
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
-fn ascii_divider(label: &str) -> String {
-    let rest = ASCII_WIDTH.saturating_sub(label.chars().count() + 4);
-    format!("-- {label} {}", "-".repeat(rest))
+fn section_header(name: &str) -> String {
+    let prefix = format!("+--- [ {} ] ", name);
+    let rest = ASCII_WIDTH.saturating_sub(prefix.len());
+    format!("{}{}", prefix, "-".repeat(rest))
 }
 
-fn ascii_field(label: &str, value: &str) -> String {
-    let width = 24usize;
-    let dots = width.saturating_sub(label.chars().count());
-    format!("{label} {} {value}", ".".repeat(dots))
+fn preflight_row(label: &str, desc: &str, status: &str) -> String {
+    let marker = format!("[ {} ]", status);
+    let prefix = format!("  CHK  | {:<14} : {}", label, desc);
+    let marker_width = 9usize;
+    let dots = ASCII_WIDTH.saturating_sub(prefix.len() + 1 + 1 + marker_width);
+    format!(
+        "{} {} {:>width$}",
+        prefix,
+        ".".repeat(dots),
+        marker,
+        width = marker_width
+    )
 }
 
-fn ascii_summary(state: &ProgressState) -> String {
-    let label = if state.failed() { "FAILED" } else { "READY" };
-    let resolved = state.resolved();
-    let skipped = state.skipped();
-    let secs = state
-        .result
-        .as_ref()
-        .map(|result| result.elapsed.as_secs_f64())
-        .unwrap_or(0.0);
-    let total = Stage::ALL.len().max(1);
-    let fill = (resolved * METER_WIDTH) / total;
-    let meter = format!("[{}{}]", "#".repeat(fill), ".".repeat(METER_WIDTH - fill));
-    let mut line = format!("{label}  {meter}  {resolved}/{total} stages");
-    if skipped > 0 {
-        line.push_str(&format!("  {skipped} skipped"));
+fn stage_preflight(stage: Stage) -> (&'static str, &'static str) {
+    match stage {
+        Stage::OsDetection => ("os", "detecting host platform"),
+        Stage::RuntimeDownload => ("runtime dl", "downloading runtime archive"),
+        Stage::RuntimeChecksum => ("checksum", "verifying runtime checksum"),
+        Stage::RuntimeExtract => ("extract", "extracting runtime archive"),
+        Stage::RuntimeInstall => ("install", "installing runtime files"),
+        Stage::YtdlpDownload => ("yt-dlp dl", "downloading yt-dlp"),
+        Stage::YtdlpInstall => ("yt-dlp install", "installing yt-dlp"),
+        Stage::VersionCheck => ("version", "checking tool & runtime versions"),
     }
-    line.push_str(&format!("  elapsed {secs:.1}s"));
-    line
 }
 
 #[cfg(test)]

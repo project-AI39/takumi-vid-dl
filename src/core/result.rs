@@ -4,6 +4,7 @@ use std::time::Duration;
 pub enum ResultKey {
     Platform,
     RuntimeDirectory,
+    YtdlpDirectory,
     Node,
     Ffmpeg,
     Ffprobe,
@@ -15,6 +16,7 @@ impl ResultKey {
         match self {
             Self::Platform => "platform",
             Self::RuntimeDirectory => "runtime directory",
+            Self::YtdlpDirectory => "yt-dlp directory",
             Self::Node => "Node.js",
             Self::Ffmpeg => "FFmpeg",
             Self::Ffprobe => "ffprobe",
@@ -26,6 +28,7 @@ impl ResultKey {
         match self {
             Self::Platform => "Platform",
             Self::RuntimeDirectory => "Runtime",
+            Self::YtdlpDirectory => "yt-dlp dir",
             other => other.cli_label(),
         }
     }
