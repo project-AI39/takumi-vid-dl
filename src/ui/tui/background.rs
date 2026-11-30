@@ -8,6 +8,7 @@ use ratatui::Frame;
 mod tests;
 
 const FIELD_SCALE: f32 = 8.0;
+const GRID: i32 = FIELD_SCALE as i32 + 2;
 const WAVE_SPEED: f32 = 0.7;
 const PULSE_SPEED: f32 = 0.6;
 const JITTER: f32 = 0.42;
@@ -22,9 +23,34 @@ fn hash(x: i32, y: i32) -> f32 {
     (value - value.floor()) as f32
 }
 
-/// 正規化座標 (u, v) と位相から、水底の集光強度を求める。
-/// 最近傍距離が小さいほど暗い点になり、離れるほど明るい網目になる。
-pub fn caustic_intensity(u: f32, v: f32, phase: f32) -> f32 {
+/// 1フレーム分の特徴点オフセット。三角関数はここでだけ計算する。
+struct Features {
+    offsets: Vec<(f32, f32)>,
+}
+
+impl Features {
+    fn new(phase: f32) -> Self {
+        let mut offsets = Vec::with_capacity((GRID * GRID) as usize);
+        for cy in -1..=FIELD_SCALE as i32 {
+            for cx in -1..=FIELD_SCALE as i32 {
+                let h1 = hash(cx, cy);
+                let h2 = hash(cx + 31, cy + 17);
+                let x = 0.5 + JITTER * (phase * WAVE_SPEED + h1 * TAU).sin();
+                let y = 0.5 + JITTER * (phase * PULSE_SPEED + h2 * TAU).cos();
+                offsets.push((x, y));
+            }
+        }
+        Self { offsets }
+    }
+
+    fn get(&self, cx: i32, cy: i32) -> (f32, f32) {
+        let index = ((cy + 1) * GRID + (cx + 1)) as usize;
+        self.offsets[index]
+    }
+}
+
+/// 正規化座標から、水底の集光強度を求める。
+fn intensity_at(features: &Features, u: f32, v: f32) -> f32 {
     let x = u * FIELD_SCALE;
     let y = v * FIELD_SCALE;
     let ix = x.floor() as i32;
@@ -37,14 +63,20 @@ pub fn caustic_intensity(u: f32, v: f32, phase: f32) -> f32 {
         for dx in -1..=1 {
             let cell_x = ix + dx;
             let cell_y = iy + dy;
-            let h1 = hash(cell_x, cell_y);
-            let h2 = hash(cell_x + 31, cell_y + 17);
-            let px = dx as f32 + 0.5 + JITTER * (phase * WAVE_SPEED + h1 * TAU).sin() - fx;
-            let py = dy as f32 + 0.5 + JITTER * (phase * PULSE_SPEED + h2 * TAU).cos() - fy;
+            let (offset_x, offset_y) = features.get(cell_x, cell_y);
+            let px = dx as f32 + offset_x - fx;
+            let py = dy as f32 + offset_y - fy;
             nearest = nearest.min(px.hypot(py));
         }
     }
     (nearest * 1.15).min(1.0).powf(3.2)
+}
+
+/// 単一サンプル用のラッパー。テストと比較に使用する。
+#[cfg(test)]
+pub fn caustic_intensity(u: f32, v: f32, phase: f32) -> f32 {
+    let features = Features::new(phase);
+    intensity_at(&features, u, v)
 }
 
 fn palette(intensity: f32) -> Color {
@@ -65,10 +97,8 @@ fn vignette(u: f32, v: f32) -> f32 {
     ((distance - 0.15) * 1.15).clamp(0.25, 1.0)
 }
 
-fn sample_color(u: f32, v: f32, phase: f32, area: Rect) -> Color {
-    let _ = area;
-    let intensity = caustic_intensity(u, v, phase);
-    palette((intensity * vignette(u, v)).clamp(0.0, 1.0))
+fn sample_color(features: &Features, u: f32, v: f32) -> Color {
+    palette((intensity_at(features, u, v) * vignette(u, v)).clamp(0.0, 1.0))
 }
 
 /// 端末全域へコースティクスを描画する。
@@ -78,6 +108,7 @@ pub fn render_background(frame: &mut Frame, area: Rect, tick: usize) {
     }
     // 50ms tick ごとに位相を0.05進める。約180tick（9秒）で一周期。
     let phase = tick as f32 * 0.05;
+    let features = Features::new(phase);
     let width = area.width as f32;
     let height = area.height as f32 * 2.0;
     for cell_y in 0..area.height {
@@ -87,8 +118,8 @@ pub fn render_background(frame: &mut Frame, area: Rect, tick: usize) {
                 let top_v = ((cell_y * 2) as f32 + 0.5) / height;
                 let bottom_v = ((cell_y * 2 + 1) as f32 + 0.5) / height;
                 let style = Style::default()
-                    .fg(sample_color(u, top_v, phase, area))
-                    .bg(sample_color(u, bottom_v, phase, area));
+                    .fg(sample_color(&features, u, top_v))
+                    .bg(sample_color(&features, u, bottom_v));
                 Span::styled("▀", style)
             })
             .collect();
