@@ -1,0 +1,269 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: ASCII の表示とレイアウト
+
+アプリ側が生成する出力行は ASCII 文字だけで構成しなければならない（SHALL）。段階の成功は `[ OK ]`、失敗は `[ ERROR ]`、ダウンロード結果は `OK` / `WARN` / `ERROR` の ASCII ラベルで示さなければならない（SHALL）。バナーは `+` と `-` の ASCII 枠、セクション見出しは `-- <label> ` と `-` の反復で示さなければならない（SHALL）。Runtime 行はドットリーダーでラベルと値を整列させ、最終行は `#` と `.` による ASCII メーターで完了段階数を示さなければならない（SHALL）。ANSI エスケープ、カーソル移動、罫線文字、特殊グリフ、スピナーは使ってはならない（SHALL NOT）。
+
+#### Scenario: ASCII のみの行
+
+- **WHEN** 引数を付けて CLI を起動する
+- **THEN** アプリ側が出力する行には ASCII 以外の文字と ANSI エスケープが含まれない
+
+#### Scenario: ASCII の枠と見出し
+
+- **WHEN** 引数を付けて CLI を起動する
+- **THEN** バナーが `+` と `-` の枠で表示され、`-- runtime --`、`-- status --`、`-- yt-dlp --` の見出しが出力される
+
+#### Scenario: 整列とメーター
+
+- **WHEN** bootstrap が完了する
+- **THEN** Runtime 行がドットリーダーで整列し、最終行に `#` と `.` のメーターと完了段階数が表示される
+
+#### Scenario: 結果ラベル
+
+- **WHEN** yt-dlp が警告のみで成功する、または非ゼロで終了する
+- **THEN** 最終行に `WARN` または `ERROR` の ASCII ラベルが表示される
+
+### Requirement: yt-dlp 出力の保持
+
+yt-dlp から届く行は、ANSI エスケープと bare CR を落とす以外は変更せず、UTF-8 のまま追記しなければならない（SHALL）。非 ASCII 文字を `?` などへ置換してはならない（SHALL NOT）。
+
+#### Scenario: 日本語を含む出力
+
+- **WHEN** yt-dlp が日本語のファイル名を含む行を出力する
+- **THEN** その行は UTF-8 のまま出力され、文字化けせずに表示される
+
+#### Scenario: 制御文字の除去
+
+- **WHEN** yt-dlp の行に ANSI エスケープや bare CR が含まれる
+- **THEN** それらだけが除去され、それ以外の文字は保持される
+
+## MODIFIED Requirements
+
+### Requirement: コンパクトな進捗画面
+
+引数を付けて起動した場合、システムは TTY の有無にかかわらず追記行のみの表示を行わなければならない（SHALL）。表示は ASCII 文字で構成し、バナー、各段階の確定行、Runtime の値、ダウンロード結果をこの順に出力しなければならない（SHALL）。全画面描画、raw mode、alternate screen、`Terminal::clear()`、全画面クリア、ANSI エスケープ、カーソル移動、罫線文字、特殊グリフ、スピナーは使ってはならない（SHALL NOT）。bootstrap のバイト進捗とパーセントは表示してはならない（SHALL NOT）。ダウンロード行のパーセントは yt-dlp の出力として表示してよい（SHALL）。引数なしで stdout が端末の場合はこの表示を行わず、`tui-wizard` のフル画面 UI を使用しなければならない（SHALL）。
+
+#### Scenario: 起動直後の表示
+
+- **WHEN** 引数を付けて CLI を起動する
+- **THEN** 実行開始行は残ったまま、その下に ASCII のバナーと段階行が順に追記される
+
+#### Scenario: バナー
+
+- **WHEN** 引数を付けて CLI を起動する
+- **THEN** バナーが ASCII 文字の1行で表示される
+
+#### Scenario: 取得中の表示
+
+- **WHEN** いずれかの段階が確定する
+- **THEN** ASCII マーカー付きの行が1行追加され、スピナーや再描画は行われない
+
+#### Scenario: 非 TTY 環境
+
+- **WHEN** 標準出力が端末ではない環境で起動する
+- **THEN** 同じ追記行が出力され、ANSI エスケープやカーソル移動は含まれない
+
+#### Scenario: フル画面 UI への切り替え
+
+- **WHEN** 引数なしで stdout が端末の状態で起動する
+- **THEN** この追記行表示は行われず、フル画面 UI が表示される
+
+### Requirement: 取得中の継続的な更新
+
+システムは現在の進捗状態を共有し、段階の確定時にのみ行を追記しなければならない（SHALL）。スピナー、パネル再描画、同一状態での再出力は行ってはならない（SHALL NOT）。段階の順序は単一の順序管理者が保持し、同期処理は描画を止めない境界で実行しなければならない（SHALL）。bootstrap のバイト進捗とパーセントは表示してはならない（SHALL NOT）。`Runtime` と `Status` は bootstrap 完了時に一度だけ状態へ公開しなければならない（SHALL）。
+
+#### Scenario: 大きな ZIP の取得
+
+- **WHEN** runtime ZIP の取得が続く
+- **THEN** その段階は確定まで行を出さず、完了時に1行だけ追記される
+
+#### Scenario: 同じ表示値の progress
+
+- **WHEN** 同一段階で同一の状態更新が複数回届く
+- **THEN** 同じ行が二重に出力されない
+
+#### Scenario: 表示内容の変化
+
+- **WHEN** 新しい段階の実行が始まる
+- **THEN** その段階の確定行が出力順に追記される
+
+#### Scenario: イベント待ち
+
+- **WHEN** 新しい状態更新も完了も届かない
+- **THEN** 追加行は出ず、プロセスは待機を続ける
+
+#### Scenario: 同期処理中のスピナー
+
+- **WHEN** ZIP のハッシュ計算・展開・ファイルコピー・バージョン確認のような同期処理が走る
+- **THEN** スピナーなしで処理が続き、完了時に確定行が追記される
+
+#### Scenario: 完了時の最終 Progress
+
+- **WHEN** ダウンロードが完了する
+- **THEN** 該当段階の行が ASCII の確定マーカーで追記される
+
+#### Scenario: タスク完了時の残イベント
+
+- **WHEN** タスク完了と未反映の状態更新が同時に存在する
+- **THEN** 最新の状態まで出力してから終了し、最後の段階結果が欠けない
+
+### Requirement: 状態と結果の表示
+
+システムは各段階について、未着手・実行中・成功・失敗・スキップを段階行で区別して表示しなければならない（SHALL）。失敗時は段階名と理由を同じ行に表示する。`Runtime` 行は platform、runtime directory、Node.js、FFmpeg、ffprobe、yt-dlp の値をラベル付きで表示しなければならない（SHALL）。FFmpeg / ffprobe の値は ` Copyright` 以降を省いて表示しなければならない（SHALL）。最終行は成功時に `READY`、失敗時に `FAILED` を表示し、段階数・スキップ数・経過時間を表示しなければならない（SHALL）。完了段階数は段階集合から算出しなければならない（SHALL）。失敗時に未実行の段階は `wait` ではなく未実行として表示し、完了段階数に算入してはならない（SHALL NOT）。失敗時も `Runtime` には取得済みの値を表示しなければならない（SHALL）。値に含まれる非 ASCII 文字は変更してはならない（SHALL NOT）。
+
+#### Scenario: yt-dlp 取得の失敗
+
+- **WHEN** yt-dlp の取得が失敗する
+- **THEN** yt-dlp 段階の行が失敗マーカーと理由を含み、最終行が `FAILED` になる
+
+#### Scenario: スキップされた段階
+
+- **WHEN** runtime と yt-dlp が最新のためダウンロード段階が実行されない
+- **THEN** それらの段階がスキップとして表示され、完了段階数に算入される
+
+#### Scenario: 完了段階数の整合
+
+- **WHEN** 全段階が完了する
+- **THEN** 最終行の分母が段階集合の件数と一致する
+
+#### Scenario: 失敗時の未実行段階
+
+- **WHEN** 途中の段階が失敗して後続の段階が実行されない
+- **THEN** 後続の段階は未実行として扱われ、完了段階数に加算されない
+
+#### Scenario: 失敗時の部分 Result
+
+- **WHEN** 失敗するまでに platform や version 行が取得できている
+- **THEN** 取得済みの `Runtime` 行が出力される
+
+#### Scenario: 最終行の出力
+
+- **WHEN** bootstrap とバージョン確認が成功する
+- **THEN** 各値の `Runtime` 行に続いて `READY` の最終行が出力される
+
+### Requirement: 終了時の端末復元
+
+引数を付けて起動した場合の ASCII 追記行表示では、システムは起動処理中に端末モードを変更してはならない（SHALL NOT）。完了時は最終状態を確認し、スピナーを出さずに最終行を追記しなければならない（SHALL）。エラーが発生した場合も完了状態を公開し、UI を終了させなければならない（SHALL）。失敗時は fail-fast を維持し、後続段階を実行せずに一時成果物を削除しなければならない（SHALL）。最後の出力を改行で終らせ、シェルプロンプトが出力と連結してはならない（SHALL NOT）。実行開始行とシェルプロンプトを消去または上書きしてはならない（SHALL NOT）。引数なし TTY のフル画面 UI では alternate screen と raw mode を使用し、終了時に端末状態を復元しなければならない（SHALL）。
+
+#### Scenario: 完了状態の公開
+
+- **WHEN** bootstrap 処理が成功または失敗で終える
+- **THEN** 結果またはエラー理由と `finished` が同じ状態更新で公開される
+
+#### Scenario: 正常終了後
+
+- **WHEN** bootstrap とバージョン確認が成功する
+- **THEN** スピナーは残らず、バナー・段階行・`Runtime` 行・最終行が出力される
+
+#### Scenario: エラー終了後
+
+- **WHEN** bootstrap の途中で回復不能なエラーが起きる
+- **THEN** 失敗内容が出力され、UI が終了してプロンプトに戻る
+
+#### Scenario: 失敗時のクリーンアップ
+
+- **WHEN** ダウンロード済みの一時ファイルや展開ディレクトリが存在する状態で後続の段階が失敗する
+- **THEN** それらの一時成果物が削除され、作業ディレクトリに残らない
+
+#### Scenario: fail-fast の維持
+
+- **WHEN** ある段階が失敗する
+- **THEN** それ以降の段階が実行されず、失敗状態が確定して処理が終了する
+
+#### Scenario: プロンプトの保持
+
+- **WHEN** 実行が終了してシェルに戻る
+- **THEN** 実行開始行とシェルプロンプトがそのまま表示される
+
+#### Scenario: 余分な空白の除去
+
+- **WHEN** 出力行に不要な末尾空白がある
+- **THEN** 行末の余分な空白や空行が残らない
+
+#### Scenario: フル画面 UI 後の端末復元
+
+- **WHEN** 引数なし TTY のフル画面 UI が終了する
+- **THEN** alternate screen と raw mode が解除され、シェルプロンプトがそのまま表示される
+
+### Requirement: ダウンロード表示セクションの追加
+
+システムは bootstrap の最終行に続けて、`yt-dlp Command` / `yt-dlp Output` / `Download Status` の順で ASCII 追記行を出力しなければならない（SHALL）。`yt-dlp Output` は yt-dlp の行を解析せず到着順にすべて出力し、切り捨てない（SHALL）。`Download Status` は警告／エラーの行を到着順に出力し、最後に ASCII の最終ラベルを置かなければならない（SHALL）。再描画、端末モード変更、全画面描画、alternate screen、`Terminal::clear()` は禁止し（SHALL NOT）、bootstrap の段階行・`Runtime` 行・最終行は変更しない（SHALL NOT）。yt-dlp の出力行は UTF-8 のまま変更してはならない（SHALL NOT）。
+
+#### Scenario: Summary の後ろへの追加
+
+- **WHEN** bootstrap が成功してダウンロードが始まる
+- **THEN** 最終行の直後に yt-dlp のコマンド行、続いて出力行と状態行が出力される
+
+#### Scenario: 行の到着ごとの書き足し
+
+- **WHEN** yt-dlp の行が1行届く
+- **THEN** その行が1行追加され、既存の行は上書きされない
+
+#### Scenario: 長い行の折り返し
+
+- **WHEN** yt-dlp の行が長い
+- **THEN** 折り返さず1行として出力され、`…` による切り詰めは行われない
+
+#### Scenario: 再描画の禁止
+
+- **WHEN** 新しい行が追加される
+- **THEN** bootstrap の段階行・`Runtime` 行・最終行は再出力されない
+
+#### Scenario: 端末モードの不変
+
+- **WHEN** ダウンロード表示が行われる
+- **THEN** raw mode、alternate screen、全画面クリアは使われず、実行開始行とシェルプロンプトは保持される
+
+#### Scenario: bootstrap 段階集合の不変
+
+- **WHEN** ダウンロードセクションが表示される
+- **THEN** Bootstrap の段階は bootstrap の8つのままで、最終行の分母も8のままである
+
+#### Scenario: 非 TTY でのセクション表現
+
+- **WHEN** 標準出力が端末ではない
+- **THEN** 同じ順序でコマンド行・出力行・状態行が通常行として出力される
+
+#### Scenario: 警告とエラーの蓄積
+
+- **WHEN** stderr 行が届く
+- **THEN** 到着順に出力され、最後に ASCII の最終ラベルが残る
+
+### Requirement: 非 TTY の状態駆動出力
+
+標準出力が端末ではない場合も、システムは TTY と同じ ASCII 追記行を出力しなければならない（SHALL）。Ratatui パネル、ANSI エスケープ、カーソル移動、スピナーは使ってはならない（SHALL NOT）。
+
+#### Scenario: 段階の完了行
+
+- **WHEN** 段階が成功状態へ遷移する
+- **THEN** `[ OK ]  <段階名>` が1行出力される
+
+#### Scenario: 段階の失敗行
+
+- **WHEN** 段階が失敗状態へ遷移する
+- **THEN** `[ ERROR ]  <段階名>: <理由>` が1行出力される
+
+#### Scenario: 未実行段階の行
+
+- **WHEN** 段階が未実行（halt）の状態である
+- **THEN** その段階の行は出力されない
+
+#### Scenario: 失敗時の最終結果
+
+- **WHEN** エラーが発生して完了状態が公開される
+- **THEN** 取得済みの Runtime 行だけが改行付きで出力される
+
+#### Scenario: 最終結果
+
+- **WHEN** 完了状態が公開される
+- **THEN** Runtime 行が改行付きで出力され、ANSI エスケープと bare CR は含まれない
+
+## REMOVED Requirements
+
+### Requirement: ダッシュボード風の視覚デザイン
+
+**Reason**: 24bit 色、白い二重線枠、明るいマゼンタ、braille スピナー、`✓` / `✗` / `▰` などの特殊グリフを廃止し、ASCII 追記行へ置き換えるため。
+**Migration**: `ASCII の表示とレイアウト` と `yt-dlp 出力の保持` の要件を使用する。
