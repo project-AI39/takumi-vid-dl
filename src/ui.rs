@@ -171,9 +171,9 @@ impl<W: Write, E: Write> LineSink for PlainLineSink<W, E> {
         let clean = strip_ansi(text);
         if stderr {
             self.stderr_lines.set(self.stderr_lines.get() + 1);
-            let _ = writeln!(self.err.borrow_mut(), "  LOG  | {clean}");
+            let _ = writeln!(self.err.borrow_mut(), "  LOG  | {:<14} : {clean}", "output");
         } else {
-            let _ = writeln!(self.out.borrow_mut(), "  LOG  | {clean}");
+            let _ = writeln!(self.out.borrow_mut(), "  LOG  | {:<14} : {clean}", "output");
         }
     }
 }
@@ -298,6 +298,7 @@ async fn run_ascii_lines<W: Write>(
             }
             if state.finished && !runtime_printed {
                 finished_at = Some(now_string());
+                writeln!(writer, "")?;
                 writeln!(writer, "{}", section_header("RUNTIME"))?;
                 if let Some(result) = &state.result {
                     for row in &result.rows {
@@ -317,13 +318,15 @@ async fn run_ascii_lines<W: Write>(
             }
             if !command_printed {
                 if let Some(download) = &state.download {
+                    writeln!(writer, "")?;
                     writeln!(writer, "{}", section_header("COMMAND"))?;
                     if let Some(first) = download.command_lines.first() {
-                        writeln!(writer, "  CMD  | exec          : {}", first)?;
+                        writeln!(writer, "  CMD  | {:<14} : {}", "exec", first)?;
                     }
                     for line in download.command_lines.iter().skip(1) {
                         writeln!(writer, "         {}", line)?;
                     }
+                    writeln!(writer, "")?;
                     writeln!(writer, "{}", section_header("LOG"))?;
                     command_printed = true;
                 }
@@ -334,6 +337,7 @@ async fn run_ascii_lines<W: Write>(
             let final_state = rx.borrow();
             if !runtime_printed {
                 if let Some(result) = &final_state.result {
+                    writeln!(writer, "")?;
                     writeln!(writer, "{}", section_header("RUNTIME"))?;
                     for row in &result.rows {
                         let label = match row.key {
@@ -348,6 +352,7 @@ async fn run_ascii_lines<W: Write>(
                     finished_at = Some(now_string());
                 }
             }
+            writeln!(writer, "")?;
             writeln!(writer, "{}", section_header("RESULT"))?;
             let status = if final_state.failed() { "FAILED" } else { "OK" };
             let finished = finished_at.clone().unwrap_or_else(now_string);
@@ -393,7 +398,7 @@ fn now_string() -> String {
 }
 
 fn section_header(name: &str) -> String {
-    let prefix = format!("+--- [ {} ] ", name);
+    let prefix = format!("--- [ {} ] ", name);
     let rest = ASCII_WIDTH.saturating_sub(prefix.len());
     format!("{}{}", prefix, "-".repeat(rest))
 }
