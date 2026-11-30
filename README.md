@@ -66,17 +66,40 @@ takumi-vid-dl --encoding cp932 <URL>
 
 ### ダウンロード時の表示
 
-TTY では bootstrap と同じ ratatui パネルの `Status` の後ろに、次の3セクションをこの順で表示します。非 TTY ではパネルを出さず、同じ内容を通常行として出力します。
+引数を付けた起動では、TTY の有無にかかわらず ASCII の追記行だけを出力します。ANSI 色、罫線、特殊グリフ、スピナー、カーソル移動は使いません。
 
-| セクション | 内容 |
+```text
++----------------------------------------------------------+
+| TAKUMI VID DL v0.1.0                                     |
++----------------------------------------------------------+
+-- bootstrap -----------------------------------------------
+[ OK ]  OS detection
+...
+-- runtime -------------------------------------------------
+platform ................ windows
+runtime directory ....... ...
+-- status --------------------------------------------------
+READY  [########################] 8/8 stages  elapsed 3.2s
+-- yt-dlp --------------------------------------------------
+yt-dlp ... (実際のコマンド)
+yt-dlp の出力は UTF-8 のまま追記
+Download status: OK
+```
+
+| 出力 | 内容 |
 |---|---|
-| `yt-dlp Command` | 実際に起動する yt-dlp の実行ファイルと全引数。内部で追加した既定値も含めて折り返し全文表示します |
-| `yt-dlp Output` | yt-dlp の行を解析せず、末尾10行だけをパネル内で更新します。10行を超えると古い行から捨てられます。非 TTY では全行を出力します |
-| `Download Status` | 警告／エラーの蓄積と `正常` / `問題あり（stderr N行）` / `エラー（exit code N）` |
+| 段階行 | 完了は `[OK] <段階名>`、失敗は `[ERROR] <段階名>: <理由>` |
+| Runtime 行 | platform / runtime directory / Node.js / FFmpeg / ffprobe / yt-dlp の値をラベル付きで出力 |
+| 最終行 | `READY` または `FAILED` と完了段階数・スキップ数・経過時間 |
+| yt-dlp Command | 実際に起動する yt-dlp の実行ファイルと全引数。折り返さず1行で出力 |
+| yt-dlp Output | yt-dlp の行を解析せず、到着順にすべて出力。切り捨てなし |
+| Download status | `OK` / `WARN (stderr N lines)` / `ERROR (exit code N)` / `ERROR (no exit code)` |
+
+yt-dlp の出力行は UTF-8 のまま変更せずに出力します。ANSI エスケープと bare CR だけを除去するため、日本語のファイル名もそのまま表示されます。
 
 `yt-dlp Command` では `-u` / `-p` / `--username` / `--password` / `--video-password` / `--ap-username` / `--ap-password` と、それらの `=` 付き・短縮連結形（`-u=VALUE` / `-pVALUE` など）の値だけを `PRIVATE` に置き換えます。実際に yt-dlp へ渡す引数は変更されません。シェルに入力した時点のエコーは隠せないので、秘密はコマンドライン引数に書かないでください。`--headers` / `--add-headers` は yt-dlp に合わせて全文表示されます。
 
-yt-dlp が `WARNING` だけを出して exit 0 の場合、CLI の終了コードは 0 のままです。`Download Status` には「問題あり」と表示されます。yt-dlp が非ゼロで終了した場合だけ、CLI も非ゼロで終了します。
+yt-dlp が `WARNING` だけを出して exit 0 の場合、CLI の終了コードは 0 のままです。`Download status` には `WARN` と表示されます。yt-dlp が非ゼロで終了した場合だけ、CLI も非ゼロで終了します。
 
 ## 配置先
 
@@ -89,7 +112,7 @@ yt-dlp が `WARNING` だけを出して exit 0 の場合、CLI の終了コー�
 ## 終了コード
 
 - `0`: bootstrap 成功、または yt-dlp が `WARNING` のみで成功
-- 非ゼロ: bootstrap 失敗、または yt-dlp が非ゼロで終了。`Download Status` に理由が表示されます
+- 非ゼロ: bootstrap 失敗、または yt-dlp が非ゼロで終了。`Download status` に理由が表示されます
 
 ## 開発
 

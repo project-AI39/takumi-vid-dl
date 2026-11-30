@@ -1,7 +1,7 @@
 mod app_tests {
     use std::ffi::OsString;
 
-    use crate::app::{combine_tui_outcomes, download_request, use_tui_mode};
+    use crate::app::{combine_tui_outcomes, download_output, download_request, use_tui_mode};
     use crate::cli::Args;
 
     #[test]
@@ -26,6 +26,12 @@ mod app_tests {
         assert!(!use_tui_mode(&Args::default(), false, false));
         let with_args = Args::parse_from(["https://example.test/v"]);
         assert!(!use_tui_mode(&with_args, true, true));
+    }
+
+    #[test]
+    fn download_output_is_plain_for_both_tty_states() {
+        let _: crate::ui::PlainLineSink<std::io::Stdout, std::io::Stderr> = download_output(true);
+        let _: crate::ui::PlainLineSink<std::io::Stdout, std::io::Stderr> = download_output(false);
     }
 
     #[test]

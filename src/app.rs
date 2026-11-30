@@ -5,7 +5,6 @@ use tokio::sync::watch;
 
 use crate::cli;
 use crate::core::layout;
-use crate::core::output::LineSink;
 use crate::core::progress::{EventSink, ProgressEvent, ProgressState, ResultData};
 use crate::core::state::State;
 use crate::infra::workspace::Workspace;
@@ -75,14 +74,10 @@ async fn run_legacy(args: cli::Args, workspace: Workspace, state: State) -> Resu
                 .ytdlp_exe(download_workspace.platform);
             let argv = video::ytdlp_argv(&request, &download_workspace.paths);
             let command = video::command_display(&exe, &argv);
-            let command_lines = ui::wrap_text(&command, ui::render::CONTENT_WIDTH);
+            let command_lines = vec![command];
             tx.emit(ProgressEvent::DownloadStarted { command_lines });
 
-            let output = if stdout().is_terminal() {
-                DownloadOutput::State(ui::StateLineSink::new(tx.clone()))
-            } else {
-                DownloadOutput::Plain(ui::PlainLineSink::new(stdout(), stderr()))
-            };
+            let output = download_output(stdout().is_terminal());
 
             let mut ctx = video::DownloadContext {
                 request,
@@ -121,27 +116,9 @@ fn download_request(args: cli::Args) -> Option<video::DownloadRequest> {
     })
 }
 
-enum DownloadOutput {
-    State(ui::StateLineSink),
-    Plain(ui::PlainLineSink<std::io::Stdout, std::io::Stderr>),
-}
-
-impl DownloadOutput {
-    fn stderr_lines(&self) -> usize {
-        match self {
-            Self::State(sink) => sink.stderr_lines(),
-            Self::Plain(sink) => sink.stderr_lines(),
-        }
-    }
-}
-
-impl LineSink for DownloadOutput {
-    fn line(&self, text: &str, stderr: bool) {
-        match self {
-            Self::State(sink) => sink.line(text, stderr),
-            Self::Plain(sink) => sink.line(text, stderr),
-        }
-    }
+/// 引数あり起動の yt-dlp 出力先。TTY の有無にかかわらず行を直接出力する。
+fn download_output(_stdout_tty: bool) -> ui::PlainLineSink<std::io::Stdout, std::io::Stderr> {
+    ui::PlainLineSink::new(stdout(), stderr())
 }
 
 struct NoopSink;

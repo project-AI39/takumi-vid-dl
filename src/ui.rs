@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::io::{stdout, IsTerminal, Write};
+use std::io::{stdout, Write};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -90,10 +90,10 @@ pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
 
 pub fn result_label(stderr_lines: usize, exit_code: Option<i32>) -> String {
     match exit_code {
-        Some(code) if code != 0 => format!("エラー（exit code {code}）"),
-        Some(_) if stderr_lines > 0 => format!("問題あり（stderr {stderr_lines}行）"),
-        Some(_) => "正常".to_string(),
-        None => "エラー（exit code なし）".to_string(),
+        Some(code) if code != 0 => format!("ERROR (exit code {code})"),
+        Some(_) if stderr_lines > 0 => format!("WARN (stderr {stderr_lines} lines)"),
+        Some(_) => "OK".to_string(),
+        None => "ERROR (no exit code)".to_string(),
     }
 }
 
@@ -176,6 +176,7 @@ impl<W: Write, E: Write> LineSink for PlainLineSink<W, E> {
     }
 }
 
+#[allow(dead_code)]
 pub struct PanelWriter<W: Write> {
     writer: W,
     rendered: bool,
@@ -183,6 +184,7 @@ pub struct PanelWriter<W: Write> {
     last_lines: Vec<String>,
 }
 
+#[allow(dead_code)]
 impl<W: Write> PanelWriter<W> {
     pub fn new(writer: W) -> Self {
         Self {
@@ -213,20 +215,14 @@ impl<W: Write> PanelWriter<W> {
     }
 }
 
+/// 引数あり起動の表示。TTY の有無にかかわらず ASCII の追記行だけを出力する。
 pub async fn run(mut rx: watch::Receiver<ProgressState>) -> Result<()> {
-    if !stdout().is_terminal() {
-        return run_plain(&mut rx).await;
-    }
-
-    run_panel(
-        &mut rx,
-        PanelWriter::new(stdout()),
-        Duration::from_millis(120),
-    )
-    .await
+    let mut out = stdout();
+    run_ascii_lines(&mut rx, &mut out).await
 }
 
-/// パネル側の描画ループ。writer を差し替えてテストできるように切り出している。
+/// 旧パネル側の描画ループ。描画ルート停止後も復元用に残置する。
+#[allow(dead_code)]
 async fn run_panel<W: Write>(
     rx: &mut watch::Receiver<ProgressState>,
     mut writer: PanelWriter<W>,
@@ -255,11 +251,21 @@ async fn run_panel<W: Write>(
     Ok(())
 }
 
-async fn run_plain(rx: &mut watch::Receiver<ProgressState>) -> Result<()> {
+/// ASCII の追記行だけを出力する描画ループ。writer を差し替えてテストできる。
+async fn run_ascii_lines<W: Write>(
+    rx: &mut watch::Receiver<ProgressState>,
+    writer: &mut W,
+) -> Result<()> {
+    for line in ascii_banner_lines() {
+        writeln!(writer, "{line}")?;
+    }
+    writeln!(writer, "{}", ascii_divider("bootstrap"))?;
     let mut printed = vec![false; Stage::ALL.len()];
-    let mut download_command_printed = false;
+    let mut result_printed = false;
+    let mut command_printed = false;
+
     loop {
-        let snapshot = {
+        {
             let state = rx.borrow_and_update();
             for (index, (stage, status)) in state.stages.iter().enumerate() {
                 if printed[index] {
@@ -267,49 +273,104 @@ async fn run_plain(rx: &mut watch::Receiver<ProgressState>) -> Result<()> {
                 }
                 match status {
                     StageStatus::Success => {
-                        println!("ok - {}", stage.label());
+                        writeln!(writer, "{:<9} {}", "[ OK ]", stage.label())?;
                         printed[index] = true;
                     }
                     StageStatus::Failed(reason) => {
-                        println!("error - {}: {}", stage.label(), reason);
+                        writeln!(writer, "{:<9} {}: {}", "[ ERROR ]", stage.label(), reason)?;
                         printed[index] = true;
                     }
                     _ => {}
                 }
             }
-            if !download_command_printed {
-                if let Some(download) = &state.download {
-                    for line in &download.command_lines {
-                        println!("{line}");
+            if state.finished && !result_printed {
+                writeln!(writer, "{}", ascii_divider("runtime"))?;
+                if let Some(result) = &state.result {
+                    for row in &result.rows {
+                        writeln!(
+                            writer,
+                            "{}",
+                            ascii_field(row.key.cli_label(), row.display_value())
+                        )?;
                     }
-                    download_command_printed = true;
+                }
+                if let Some(error) = &state.error {
+                    writeln!(writer, "{:<9} {}", "[ ERROR ]", error)?;
+                } else {
+                    writeln!(writer, "{}", ascii_divider("status"))?;
+                    writeln!(writer, "{}", ascii_summary(&state))?;
+                }
+                result_printed = true;
+            }
+            if !command_printed {
+                if let Some(download) = &state.download {
+                    writeln!(writer, "{}", ascii_divider("yt-dlp"))?;
+                    for line in &download.command_lines {
+                        writeln!(writer, "{line}")?;
+                    }
+                    command_printed = true;
                 }
             }
-            (
-                state.error.clone(),
-                state.result.clone(),
-                state
-                    .download
-                    .as_ref()
-                    .and_then(|download| download.result.clone()),
-            )
-        };
-
+        }
+        writer.flush()?;
         if rx.changed().await.is_err() {
-            if let Some(error) = snapshot.0 {
-                println!("error: {error}");
-            } else if let Some(result) = snapshot.1 {
-                for row in result.rows {
-                    println!("{}", row.cli_line());
-                }
-            }
-            if let Some(label) = snapshot.2 {
-                println!("{label}");
+            let label = rx
+                .borrow()
+                .download
+                .as_ref()
+                .and_then(|download| download.result.clone());
+            if let Some(label) = label {
+                writeln!(writer, "Download status: {label}")?;
+                writer.flush()?;
             }
             break;
         }
     }
     Ok(())
+}
+
+pub const ASCII_WIDTH: usize = 80;
+const METER_WIDTH: usize = 24;
+
+fn ascii_banner_lines() -> Vec<String> {
+    let title = format!("TAKUMI VID DL {}", render::VERSION);
+    let inner = ASCII_WIDTH - 2;
+    vec![
+        format!("+{}+", "-".repeat(inner)),
+        format!("| {:<width$} |", title, width = inner - 2),
+        format!("+{}+", "-".repeat(inner)),
+    ]
+}
+
+fn ascii_divider(label: &str) -> String {
+    let rest = ASCII_WIDTH.saturating_sub(label.chars().count() + 4);
+    format!("-- {label} {}", "-".repeat(rest))
+}
+
+fn ascii_field(label: &str, value: &str) -> String {
+    let width = 24usize;
+    let dots = width.saturating_sub(label.chars().count());
+    format!("{label} {} {value}", ".".repeat(dots))
+}
+
+fn ascii_summary(state: &ProgressState) -> String {
+    let label = if state.failed() { "FAILED" } else { "READY" };
+    let resolved = state.resolved();
+    let skipped = state.skipped();
+    let secs = state
+        .result
+        .as_ref()
+        .map(|result| result.elapsed.as_secs_f64())
+        .unwrap_or(0.0);
+    let total = Stage::ALL.len().max(1);
+    let fill = (resolved * METER_WIDTH) / total;
+    let meter = format!("[{}{}]", "#".repeat(fill), ".".repeat(METER_WIDTH - fill));
+    let mut line = format!("{label}  {meter}  {resolved}/{total} stages");
+    if skipped > 0 {
+        line.push_str(&format!("  {skipped} skipped"));
+    }
+    line.push_str(&format!("  elapsed {secs:.1}s"));
+    line
 }
 
 #[cfg(test)]

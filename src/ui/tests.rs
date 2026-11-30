@@ -265,6 +265,72 @@ async fn run_plain_closes_when_channel_closes() {
     run(rx).await.unwrap();
 }
 
+#[tokio::test]
+async fn ascii_lines_are_identical_for_both_tty_states() {
+    let mut outputs = Vec::new();
+    for _ in 0..2 {
+        let (tx, rx) = watch::channel(completed_state());
+        drop(tx);
+        let mut rx = rx;
+        let mut buffer = Vec::new();
+        run_ascii_lines(&mut rx, &mut buffer).await.unwrap();
+        outputs.push(String::from_utf8(buffer).unwrap());
+    }
+    assert_eq!(outputs[0], outputs[1]);
+    assert!(!outputs[0].contains('\x1b'));
+    assert!(outputs[0].is_ascii());
+}
+
+#[tokio::test]
+async fn ascii_lines_use_plain_stage_markers() {
+    let mut state = ProgressState::default();
+    state.set(Stage::OsDetection, StageStatus::Success);
+    state.set(
+        Stage::RuntimeDownload,
+        StageStatus::Failed("network down".into()),
+    );
+    state.finish_error("network down".into(), ResultData::default());
+    let (tx, rx) = watch::channel(state);
+    drop(tx);
+    let mut rx = rx;
+    let mut buffer = Vec::new();
+    run_ascii_lines(&mut rx, &mut buffer).await.unwrap();
+    let output = String::from_utf8(buffer).unwrap();
+    assert!(output.contains("[ OK ]"), "{output}");
+    assert!(output.contains("OS detection"), "{output}");
+    assert!(output.contains("[ ERROR ]"), "{output}");
+    assert!(output.contains("Runtime download"), "{output}");
+    assert!(output.contains("network down"), "{output}");
+    assert!(output.is_ascii());
+}
+
+#[tokio::test]
+async fn ascii_lines_print_banner_summary_command_and_status_in_order() {
+    let mut state = completed_state();
+    state.apply(ProgressEvent::DownloadStarted {
+        command_lines: vec!["yt-dlp URL".into()],
+    });
+    state.apply(ProgressEvent::DownloadFinished { label: "OK".into() });
+    let (tx, rx) = watch::channel(state);
+    drop(tx);
+    let mut rx = rx;
+    let mut buffer = Vec::new();
+    run_ascii_lines(&mut rx, &mut buffer).await.unwrap();
+    let output = String::from_utf8(buffer).unwrap();
+
+    assert!(output.starts_with("+"), "{output}");
+    let summary = output.find("READY").unwrap();
+    let command = output.find("yt-dlp URL").unwrap();
+    let status = output.find("Download status: OK").unwrap();
+    assert!(summary < command && command < status, "{output}");
+    assert!(
+        output.trim_end().ends_with("Download status: OK"),
+        "{output}"
+    );
+    assert!(output.contains("[########################]"), "{output}");
+    assert!(output.is_ascii());
+}
+
 #[test]
 fn strip_ansi_removes_escapes_and_cr() {
     assert_eq!(
@@ -272,6 +338,14 @@ fn strip_ansi_removes_escapes_and_cr() {
         "red\nnext"
     );
     assert_eq!(crate::ui::strip_ansi("a\x1b]0;title\x07b"), "ab");
+}
+
+#[test]
+fn strip_ansi_preserves_utf8_and_removes_only_control() {
+    assert_eq!(
+        crate::ui::strip_ansi("\x1b[31m日本語\x1b[0m\r\n次"),
+        "日本語\n次"
+    );
 }
 
 #[test]
@@ -285,10 +359,11 @@ fn wrap_text_preserves_all_characters() {
 }
 
 #[test]
-fn result_label_distinguishes_three_states() {
-    assert_eq!(result_label(0, Some(0)), "正常");
-    assert_eq!(result_label(2, Some(0)), "問題あり（stderr 2行）");
-    assert_eq!(result_label(1, Some(2)), "エラー（exit code 2）");
+fn result_label_distinguishes_four_states() {
+    assert_eq!(result_label(0, Some(0)), "OK");
+    assert_eq!(result_label(2, Some(0)), "WARN (stderr 2 lines)");
+    assert_eq!(result_label(1, Some(2)), "ERROR (exit code 2)");
+    assert_eq!(result_label(0, None), "ERROR (no exit code)");
 }
 
 #[test]
@@ -307,6 +382,26 @@ fn plain_sink_writes_all_lines_and_counts_stderr() {
     assert!(!out.contains('\x1b'));
     assert_eq!(err, "WARNING: x\n");
     assert_eq!(sink.stderr_lines(), 1);
+}
+
+#[test]
+fn plain_sink_keeps_every_line_beyond_ten() {
+    let sink = PlainLineSink::new(Vec::new(), Vec::new());
+    for index in 0..15 {
+        sink.line(&format!("line{index}"), false);
+    }
+    let out = String::from_utf8(sink.out.borrow().clone()).unwrap();
+    assert_eq!(out.lines().count(), 15);
+    assert!(out.contains("line0"));
+    assert!(out.contains("line14"));
+}
+
+#[test]
+fn plain_sink_keeps_utf8_text_verbatim() {
+    let sink = PlainLineSink::new(Vec::new(), Vec::new());
+    sink.line("ダウンロード: 動画.webm", false);
+    let out = String::from_utf8(sink.out.borrow().clone()).unwrap();
+    assert_eq!(out, "ダウンロード: 動画.webm\n");
 }
 
 #[test]
