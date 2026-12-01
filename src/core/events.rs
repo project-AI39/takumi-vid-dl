@@ -16,12 +16,6 @@ pub enum StepRef {
     Download(&'static str),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DownloadIssueLevel {
-    Warning,
-    Error,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Completion {
     Success,
@@ -61,14 +55,6 @@ pub enum ProgressEvent {
     DownloadStarted {
         command_lines: Vec<String>,
     },
-    DownloadLine {
-        text: String,
-        stderr: bool,
-    },
-    DownloadIssue {
-        text: String,
-        level: DownloadIssueLevel,
-    },
     DownloadFinished {
         label: String,
     },
@@ -85,8 +71,6 @@ pub enum EventShape {
     Failed(Phase, String),
     Finished,
     DownloadStarted(Vec<String>),
-    DownloadLine(String, bool),
-    DownloadIssue(String, DownloadIssueLevel),
     DownloadFinished(String),
 }
 
@@ -105,8 +89,6 @@ impl ProgressEvent {
             Self::DownloadStarted { command_lines } => {
                 EventShape::DownloadStarted(command_lines.clone())
             }
-            Self::DownloadLine { text, stderr } => EventShape::DownloadLine(text.clone(), *stderr),
-            Self::DownloadIssue { text, level } => EventShape::DownloadIssue(text.clone(), *level),
             Self::DownloadFinished { label } => EventShape::DownloadFinished(label.clone()),
         }
     }

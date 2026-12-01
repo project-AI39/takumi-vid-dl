@@ -71,11 +71,11 @@ takumi-vid-dl --encoding cp932 <URL>
   TAKUMI VID DL  v0.1.0   |   mode: cli   |   started: 2026-12-01 01:52:00
 ================================================================================
 
-+--- [ PREFLIGHT ] -------------------------------------------------------------
-  CHK  | os             : detecting host platform ....................    [ OK ]
-  CHK  | version        : checking tool & runtime versions ...........    [ OK ]
+--- [ PREFLIGHT ] --------------------------------------------------------------
+  CHK  | os             : detecting host platform                  [ OK ]
+  CHK  | version        : checking tool & runtime versions         [ OK ]
 
-+--- [ RUNTIME ] ---------------------------------------------------------------
+--- [ RUNTIME ] ----------------------------------------------------------------
   ENV  | platform       : windows-x64
   ENV  | runtime dir    : ...
   ENV  | yt-dlp dir     : ...
@@ -84,26 +84,24 @@ takumi-vid-dl --encoding cp932 <URL>
   ENV  | ffprobe        : ffprobe version ...
   ENV  | yt-dlp         : 2026.11.24.232653
 
-+--- [ COMMAND ] ---------------------------------------------------------------
+--- [ COMMAND ] ----------------------------------------------------------------
   CMD  | exec          : yt-dlp ... (実際のコマンド)
 
-+--- [ LOG ] -------------------------------------------------------------------
+--- [ LOG ] --------------------------------------------------------------------
   LOG  | yt-dlp の出力は UTF-8 のまま追記
 
-+--- [ RESULT ] ----------------------------------------------------------------
-  RES  | status        : OK     finished: 2026-12-01 01:52:01
-  RES  | download      : OK
+--- [ RESULT ] -----------------------------------------------------------------
+  RES  | status         : OK     finished: 2026-12-01 01:52:01
 ================================================================================
 ```
 
 | 出力 | 内容 |
 |---|---|
-| 段階行 | 完了は `[OK] <段階名>`、失敗は `[ERROR] <段階名>: <理由>` |
-| Runtime 行 | platform / runtime directory / Node.js / FFmpeg / ffprobe / yt-dlp の値をラベル付きで出力 |
-| 最終行 | `READY` または `FAILED` と完了段階数・スキップ数・経過時間 |
+| 段階行 | 完了は `[ OK ]`、失敗は `[ ERROR ]`。失敗理由は次の行に表示 |
+| Runtime 行 | platform / runtime dir / yt-dlp dir / Node.js / FFmpeg / ffprobe / yt-dlp の値をラベル付きで出力 |
+| 最終行 | status (`OK` / `WARN` / `ERROR` / `FAILED`) と finished 時刻 |
 | yt-dlp Command | 実際に起動する yt-dlp の実行ファイルと全引数。折り返さず1行で出力 |
 | yt-dlp Output | yt-dlp の行を解析せず、到着順にすべて出力。切り捨てなし |
-| Download status | `OK` / `WARN (stderr N lines)` / `ERROR (exit code N)` / `ERROR (no exit code)` |
 
 yt-dlp の出力行は UTF-8 のまま変更せずに出力します。ANSI エスケープと bare CR だけを除去するため、日本語のファイル名もそのまま表示されます。
 

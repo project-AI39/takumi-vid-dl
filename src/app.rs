@@ -1,4 +1,4 @@
-use std::io::{stderr, stdout, IsTerminal};
+use std::io::{stderr, stdout};
 
 use anyhow::{Context, Result};
 use tokio::sync::watch;
@@ -62,47 +62,50 @@ pub(crate) fn use_tui_mode(_args: &cli::Args, _stdin_tty: bool, _stdout_tty: boo
 //     ui
 // }
 
-/// 引数あり／非 TTY の既存ルート。bootstrap の後に download を実行する。
+/// bootstrap の後に download を実行する。出力は `Output` 1箇所へ集約する。
 async fn run_legacy(args: cli::Args, workspace: Workspace, state: State) -> Result<()> {
     let (tx, rx) = watch::channel(ProgressState::default());
-    let ui_task = tokio::spawn(ui::run(rx));
-
+    let output = ui::Output::new(stdout(), stderr());
+    let output_ref = &output;
     let download_workspace = workspace.clone();
-    let mut outcome = startup::run(&tx, workspace, state, http::client()).await;
 
-    if outcome.is_ok() {
-        if let Some(request) = download_request(args) {
-            let exe = download_workspace
-                .paths
-                .ytdlp_exe(download_workspace.platform);
-            let argv = video::ytdlp_argv(&request, &download_workspace.paths);
-            let command = video::command_display(&exe, &argv);
-            let command_lines = vec![command];
-            tx.emit(ProgressEvent::DownloadStarted { command_lines });
+    let pipeline = async move {
+        let mut outcome = startup::run(&tx, workspace, state, http::client()).await;
+        if outcome.is_ok() {
+            if let Some(request) = download_request(args) {
+                let exe = download_workspace
+                    .paths
+                    .ytdlp_exe(download_workspace.platform);
+                let argv = video::ytdlp_argv(&request, &download_workspace.paths);
+                let command = video::command_display(&exe, &argv);
+                tx.emit(ProgressEvent::DownloadStarted {
+                    command_lines: vec![command],
+                });
 
-            let output = download_output(stdout().is_terminal());
-
-            let mut ctx = video::DownloadContext {
-                request,
-                ..Default::default()
-            };
-            if let Err(error) = phase::run_phase(
-                &mut ctx,
-                &video::DownloadRunner::new(download_workspace, &output),
-                &NoopSink,
-                |_| ResultData::default(),
-            )
-            .await
-            {
-                outcome = Err(error);
+                let mut ctx = video::DownloadContext {
+                    request,
+                    ..Default::default()
+                };
+                if let Err(error) = phase::run_phase(
+                    &mut ctx,
+                    &video::DownloadRunner::new(download_workspace, output_ref),
+                    &NoopSink,
+                    |_| ResultData::default(),
+                )
+                .await
+                {
+                    outcome = Err(error);
+                }
+                let label = ui::result_label(output_ref.stderr_lines(), ctx.last_exit_code);
+                tx.emit(ProgressEvent::DownloadFinished { label });
             }
-            let label = ui::result_label(output.stderr_lines(), ctx.last_exit_code);
-            tx.emit(ProgressEvent::DownloadFinished { label });
         }
-    }
+        drop(tx);
+        outcome
+    };
 
-    drop(tx);
-    ui_task.await.context("ui task failed")??;
+    let mut rx = rx;
+    let (_, outcome) = tokio::join!(output.render(&mut rx), pipeline);
     outcome
 }
 
@@ -117,11 +120,6 @@ fn download_request(args: cli::Args) -> Option<video::DownloadRequest> {
         wants_ffmpeg_default: args.wants_ffmpeg_default,
         wants_encoding_default: args.wants_encoding_default,
     })
-}
-
-/// 引数あり起動の yt-dlp 出力先。TTY の有無にかかわらず行を直接出力する。
-fn download_output(_stdout_tty: bool) -> ui::PlainLineSink<std::io::Stdout, std::io::Stderr> {
-    ui::PlainLineSink::new(stdout(), stderr())
 }
 
 struct NoopSink;

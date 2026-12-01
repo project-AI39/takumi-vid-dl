@@ -6,8 +6,7 @@ use crate::core::layout::{
     detect, from_os_arch, runtime_asset, ytdlp_asset, Platform, RuntimePaths,
 };
 use crate::core::progress::{
-    Completion, DownloadIssueLevel, EventShape, Phase, ProgressEvent, ProgressState, Stage,
-    StageStatus, StepRef,
+    Completion, EventShape, Phase, ProgressEvent, ProgressState, Stage, StageStatus, StepRef,
 };
 use crate::core::result::{ResultData, ResultKey, ResultRow};
 use crate::core::state::{mark_checked, mark_updated, needs_check, Component, State};
@@ -364,15 +363,14 @@ mod progress_tests {
     use std::time::Duration;
 
     #[test]
-    fn result_keys_keep_cli_and_panel_labels() {
-        assert_eq!(ResultKey::Platform.cli_label(), "platform");
-        assert_eq!(ResultKey::Platform.panel_label(), "Platform");
-        assert_eq!(ResultKey::RuntimeDirectory.cli_label(), "runtime directory");
-        assert_eq!(ResultKey::RuntimeDirectory.panel_label(), "Runtime");
-        assert_eq!(ResultKey::Node.cli_label(), "Node.js");
-        assert_eq!(ResultKey::Ffmpeg.panel_label(), "FFmpeg");
-        assert_eq!(ResultKey::Ffprobe.cli_label(), "ffprobe");
-        assert_eq!(ResultKey::Ytdlp.cli_label(), "yt-dlp");
+    fn result_keys_keep_display_labels() {
+        assert_eq!(ResultKey::Platform.label(), "platform");
+        assert_eq!(ResultKey::RuntimeDirectory.label(), "runtime dir");
+        assert_eq!(ResultKey::YtdlpDirectory.label(), "yt-dlp dir");
+        assert_eq!(ResultKey::Node.label(), "Node.js");
+        assert_eq!(ResultKey::Ffmpeg.label(), "FFmpeg");
+        assert_eq!(ResultKey::Ffprobe.label(), "ffprobe");
+        assert_eq!(ResultKey::Ytdlp.label(), "yt-dlp");
     }
 
     #[test]
@@ -382,16 +380,13 @@ mod progress_tests {
             value: "ffmpeg version 9.0.2 Copyright (c) 2000-2026".into(),
         };
         assert_eq!(row.display_value(), "ffmpeg version 9.0.2");
-        assert_eq!(
-            row.cli_line(),
-            "FFmpeg: ffmpeg version 9.0.2 Copyright (c) 2000-2026"
-        );
+        assert_eq!(row.key.label(), "FFmpeg");
         let node = ResultRow {
             key: ResultKey::Node,
             value: "v26.13.1".into(),
         };
         assert_eq!(node.display_value(), "v26.13.1");
-        assert_eq!(node.cli_line(), "Node.js: v26.13.1");
+        assert_eq!(node.key.label(), "Node.js");
     }
 
     #[test]
@@ -561,93 +556,44 @@ mod progress_tests {
     }
 
     #[test]
-    fn download_event_shapes_follow_command_line_result_order() {
+    fn download_event_shapes_follow_command_result_order() {
         let events = [
             ProgressEvent::DownloadStarted {
                 command_lines: vec!["exe".into()],
             },
-            ProgressEvent::DownloadLine {
-                text: "line".into(),
-                stderr: false,
-            },
-            ProgressEvent::DownloadFinished {
-                label: "正常".into(),
-            },
+            ProgressEvent::DownloadFinished { label: "OK".into() },
         ];
         let shapes: Vec<EventShape> = events.iter().map(ProgressEvent::shape).collect();
         assert_eq!(
             shapes,
             vec![
                 EventShape::DownloadStarted(vec!["exe".into()]),
-                EventShape::DownloadLine("line".into(), false),
-                EventShape::DownloadFinished("正常".into()),
+                EventShape::DownloadFinished("OK".into()),
             ]
         );
     }
 
     #[test]
-    fn download_events_keep_last_ten_lines_and_stderr_count() {
+    fn download_events_keep_command_and_result() {
         let mut state = ProgressState::default();
         state.apply(ProgressEvent::DownloadStarted {
             command_lines: vec!["exe --encoding utf-8".into()],
         });
         let display = state.download.as_ref().unwrap();
         assert_eq!(display.command_lines, ["exe --encoding utf-8"]);
-        assert!(display.logs.is_empty());
+        assert!(display.result.is_none());
 
-        for index in 0..12 {
-            state.apply(ProgressEvent::DownloadLine {
-                text: format!("line{index}"),
-                stderr: index == 11,
-            });
-        }
-        let display = state.download.as_ref().unwrap();
-        assert_eq!(display.logs.len(), 10);
-        assert_eq!(display.logs[0], "line2");
-        assert_eq!(display.logs[9], "line11");
-        assert_eq!(display.stderr_lines, 1);
-
-        state.apply(ProgressEvent::DownloadFinished {
-            label: "正常".into(),
-        });
+        state.apply(ProgressEvent::DownloadFinished { label: "OK".into() });
         assert_eq!(
             state.download.as_ref().unwrap().result.as_deref(),
-            Some("正常")
+            Some("OK")
         );
     }
 
     #[test]
-    fn download_issues_keep_last_ten() {
+    fn download_finished_without_start_is_ignored() {
         let mut state = ProgressState::default();
-        state.apply(ProgressEvent::DownloadStarted {
-            command_lines: Vec::new(),
-        });
-        for index in 0..12 {
-            state.apply(ProgressEvent::DownloadIssue {
-                text: format!("issue{index}"),
-                level: if index % 2 == 0 {
-                    DownloadIssueLevel::Warning
-                } else {
-                    DownloadIssueLevel::Error
-                },
-            });
-        }
-        let download = state.download.as_ref().unwrap();
-        assert_eq!(download.issues.len(), 10);
-        assert_eq!(download.issues[0].text, "issue2");
-        assert_eq!(download.issues[9].text, "issue11");
-    }
-
-    #[test]
-    fn download_events_without_start_are_ignored() {
-        let mut state = ProgressState::default();
-        state.apply(ProgressEvent::DownloadLine {
-            text: "x".into(),
-            stderr: true,
-        });
-        state.apply(ProgressEvent::DownloadFinished {
-            label: "正常".into(),
-        });
+        state.apply(ProgressEvent::DownloadFinished { label: "OK".into() });
         assert!(state.download.is_none());
     }
 }

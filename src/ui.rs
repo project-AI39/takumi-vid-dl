@@ -1,20 +1,15 @@
 use std::cell::{Cell, RefCell};
-use std::io::{stdout, Write};
+use std::io::Write;
 use time::OffsetDateTime;
 
 pub const VERSION: &str = "v0.1.0";
-pub(crate) const CONTENT_WIDTH: usize = 140;
+pub const ASCII_WIDTH: usize = 80;
 
 use anyhow::Result;
 use tokio::sync::watch;
 
 use crate::core::output::LineSink;
-use crate::core::progress::{
-    DownloadIssueLevel, EventSink, ProgressEvent, ProgressState, Stage, StageStatus,
-};
-use crate::core::result::ResultKey;
-
-// render / tui modules removed.
+use crate::core::progress::{ProgressState, Stage, StageStatus};
 
 /// yt-dlp 由来の ANSI エスケープと bare CR を best-effort で落とす。
 pub fn strip_ansi(text: &str) -> String {
@@ -56,41 +51,6 @@ pub fn strip_ansi(text: &str) -> String {
     out
 }
 
-/// 情報が失われないように単語境界を優先して折り返す。
-pub fn wrap_text(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let mut result = Vec::new();
-    for paragraph in text.split('\n') {
-        let mut line = String::new();
-        for word in paragraph.split(' ') {
-            let push_chunks = |word: &str, line: &mut String, result: &mut Vec<String>| {
-                let mut rest = word;
-                while rest.chars().count() > width {
-                    let cut = rest
-                        .char_indices()
-                        .nth(width)
-                        .map(|(index, _)| index)
-                        .unwrap_or(rest.len());
-                    result.push(rest[..cut].to_string());
-                    rest = &rest[cut..];
-                }
-                line.push_str(rest);
-            };
-            if line.is_empty() {
-                push_chunks(word, &mut line, &mut result);
-            } else if line.chars().count() + 1 + word.chars().count() <= width {
-                line.push(' ');
-                line.push_str(word);
-            } else {
-                result.push(std::mem::take(&mut line));
-                push_chunks(word, &mut line, &mut result);
-            }
-        }
-        result.push(line);
-    }
-    result
-}
-
 pub fn result_label(stderr_lines: usize, exit_code: Option<i32>) -> String {
     match exit_code {
         Some(code) if code != 0 => format!("ERROR (exit code {code})"),
@@ -100,57 +60,17 @@ pub fn result_label(stderr_lines: usize, exit_code: Option<i32>) -> String {
     }
 }
 
-/// TTY 用: yt-dlp の行を状態へ push し、UI task に再描画させる。
-pub struct StateLineSink {
-    tx: watch::Sender<ProgressState>,
-    stderr_lines: Cell<usize>,
-}
-
-impl StateLineSink {
-    pub fn new(tx: watch::Sender<ProgressState>) -> Self {
-        Self {
-            tx,
-            stderr_lines: Cell::new(0),
-        }
-    }
-
-    pub fn stderr_lines(&self) -> usize {
-        self.stderr_lines.get()
-    }
-}
-
-impl LineSink for StateLineSink {
-    fn line(&self, text: &str, stderr: bool) {
-        let clean = strip_ansi(text);
-        if stderr {
-            self.stderr_lines.set(self.stderr_lines.get() + 1);
-        }
-        let level = if clean.starts_with("ERROR:") {
-            DownloadIssueLevel::Error
-        } else {
-            DownloadIssueLevel::Warning
-        };
-        for (index, row) in wrap_text(&clean, CONTENT_WIDTH).into_iter().enumerate() {
-            self.tx.emit(ProgressEvent::DownloadLine {
-                text: row.clone(),
-                stderr: stderr && index == 0,
-            });
-            if stderr {
-                self.tx
-                    .emit(ProgressEvent::DownloadIssue { text: row, level });
-            }
-        }
-    }
-}
-
-/// 非 TTY 用: yt-dlp の行を全て通常行として直接出力する。
-pub struct PlainLineSink<W: Write, E: Write> {
+/// すべての端末出力を所有する境界。
+///
+/// `render()` で状態を ASCII 追記行へ変換し、`LineSink` として yt-dlp の行も
+/// 同じ writer へ出力する。端末ハンドルはこの型だけが持つ。
+pub struct Output<W: Write, E: Write> {
     out: RefCell<W>,
     err: RefCell<E>,
     stderr_lines: Cell<usize>,
 }
 
-impl<W: Write, E: Write> PlainLineSink<W, E> {
+impl<W: Write, E: Write> Output<W, E> {
     pub fn new(out: W, err: E) -> Self {
         Self {
             out: RefCell::new(out),
@@ -162,9 +82,132 @@ impl<W: Write, E: Write> PlainLineSink<W, E> {
     pub fn stderr_lines(&self) -> usize {
         self.stderr_lines.get()
     }
+
+    fn write_out(&self, text: &str) -> Result<()> {
+        writeln!(self.out.borrow_mut(), "{text}")?;
+        Ok(())
+    }
+
+    fn flush(&self) -> Result<()> {
+        self.out.borrow_mut().flush()?;
+        self.err.borrow_mut().flush()?;
+        Ok(())
+    }
+
+    /// 共有状態から ASCII ダッシュボードを出力する。writer を差し替えてテストできる。
+    pub async fn render(&self, rx: &mut watch::Receiver<ProgressState>) -> Result<()> {
+        for line in banner_lines() {
+            self.write_out(&line)?;
+        }
+        self.write_out("")?;
+        self.write_out(&section_header("PREFLIGHT"))?;
+
+        let mut printed = vec![false; Stage::ALL.len()];
+        let mut runtime_printed = false;
+        let mut command_printed = false;
+        let mut finished_at: Option<String> = None;
+
+        loop {
+            {
+                let state = rx.borrow_and_update();
+                for (index, (stage, status)) in state.stages.iter().enumerate() {
+                    if printed[index] {
+                        continue;
+                    }
+                    let (label, desc) = stage_preflight(*stage);
+                    match status {
+                        StageStatus::Success => {
+                            self.write_out(&preflight_row(label, desc, "OK"))?;
+                            printed[index] = true;
+                        }
+                        StageStatus::Failed(reason) => {
+                            self.write_out(&preflight_row(label, desc, "ERROR"))?;
+                            self.write_out(&format!("           reason: {}", reason))?;
+                            printed[index] = true;
+                        }
+                        _ => {}
+                    }
+                }
+                if state.finished && !runtime_printed {
+                    finished_at = Some(now_string());
+                    self.write_out("")?;
+                    self.write_runtime(&state)?;
+                    if let Some(error) = &state.error {
+                        self.write_out("  RES  | status        : FAILED")?;
+                        self.write_out(&format!("           reason: {}", error))?;
+                    }
+                    runtime_printed = true;
+                }
+                if !command_printed {
+                    if let Some(download) = &state.download {
+                        self.write_out("")?;
+                        self.write_out(&section_header("COMMAND"))?;
+                        if let Some(first) = download.command_lines.first() {
+                            self.write_out(&format!("  CMD  | {:<14} : {}", "exec", first))?;
+                        }
+                        for line in download.command_lines.iter().skip(1) {
+                            self.write_out(&format!("         {}", line))?;
+                        }
+                        self.write_out("")?;
+                        self.write_out(&section_header("LOG"))?;
+                        command_printed = true;
+                    }
+                }
+            }
+            self.flush()?;
+            if rx.changed().await.is_err() {
+                let final_state = rx.borrow();
+                if !runtime_printed {
+                    self.write_out("")?;
+                    self.write_runtime(&final_state)?;
+                    if finished_at.is_none() {
+                        finished_at = Some(now_string());
+                    }
+                }
+                self.write_out("")?;
+                self.write_out(&section_header("RESULT"))?;
+                let finished = finished_at.clone().unwrap_or_else(now_string);
+                let status = if final_state.error.is_some() {
+                    "FAILED".to_string()
+                } else if let Some(label) = final_state
+                    .download
+                    .as_ref()
+                    .and_then(|download| download.result.clone())
+                {
+                    label
+                } else {
+                    "OK".to_string()
+                };
+                self.write_out(&format!(
+                    "  RES  | {:<14} : {:<6} finished: {}",
+                    "status", status, finished
+                ))?;
+                if let Some(error) = &final_state.error {
+                    self.write_out(&format!("           reason: {}", error))?;
+                }
+                self.write_out(&"=".repeat(ASCII_WIDTH))?;
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_runtime(&self, state: &ProgressState) -> Result<()> {
+        self.write_out(&section_header("RUNTIME"))?;
+        if let Some(result) = &state.result {
+            for row in &result.rows {
+                self.write_out(&format!(
+                    "  ENV  | {:<14} : {}",
+                    row.key.label(),
+                    row.display_value()
+                ))?;
+            }
+        }
+        Ok(())
+    }
 }
 
-impl<W: Write, E: Write> LineSink for PlainLineSink<W, E> {
+impl<W: Write, E: Write> LineSink for Output<W, E> {
     fn line(&self, text: &str, stderr: bool) {
         let clean = strip_ansi(text);
         if stderr {
@@ -176,140 +219,17 @@ impl<W: Write, E: Write> LineSink for PlainLineSink<W, E> {
     }
 }
 
-/// 引数あり起動の表示。TTY の有無にかかわらず ASCII の追記行だけを出力する。
-pub async fn run(mut rx: watch::Receiver<ProgressState>) -> Result<()> {
-    let mut out = stdout();
-    run_ascii_lines(&mut rx, &mut out).await
+fn banner_lines() -> Vec<String> {
+    vec![
+        "=".repeat(ASCII_WIDTH),
+        format!(
+            "  TAKUMI VID DL  {}   |   mode: cli   |   started: {}",
+            VERSION,
+            now_string()
+        ),
+        "=".repeat(ASCII_WIDTH),
+    ]
 }
-
-/// ASCII の追記行だけを出力する描画ループ。writer を差し替えてテストできる。
-async fn run_ascii_lines<W: Write>(
-    rx: &mut watch::Receiver<ProgressState>,
-    writer: &mut W,
-) -> Result<()> {
-    let started = now_string();
-    writeln!(writer, "{}", "=".repeat(ASCII_WIDTH))?;
-    writeln!(
-        writer,
-        "  TAKUMI VID DL  {}   |   mode: cli   |   started: {}",
-        VERSION, started
-    )?;
-    writeln!(writer, "{}", "=".repeat(ASCII_WIDTH))?;
-    writeln!(writer)?;
-    writeln!(writer, "{}", section_header("PREFLIGHT"))?;
-
-    let mut printed = vec![false; Stage::ALL.len()];
-    let mut runtime_printed = false;
-    let mut command_printed = false;
-    let mut finished_at: Option<String> = None;
-
-    loop {
-        {
-            let state = rx.borrow_and_update();
-            for (index, (stage, status)) in state.stages.iter().enumerate() {
-                if printed[index] {
-                    continue;
-                }
-                let (label, desc) = stage_preflight(*stage);
-                match status {
-                    StageStatus::Success => {
-                        writeln!(writer, "{}", preflight_row(label, desc, "OK"))?;
-                        printed[index] = true;
-                    }
-                    StageStatus::Failed(reason) => {
-                        writeln!(writer, "{}", preflight_row(label, desc, "ERROR"))?;
-                        writeln!(writer, "           reason: {}", reason)?;
-                        printed[index] = true;
-                    }
-                    _ => {}
-                }
-            }
-            if state.finished && !runtime_printed {
-                finished_at = Some(now_string());
-                writeln!(writer)?;
-                writeln!(writer, "{}", section_header("RUNTIME"))?;
-                if let Some(result) = &state.result {
-                    for row in &result.rows {
-                        let label = match row.key {
-                            ResultKey::RuntimeDirectory => "runtime dir",
-                            ResultKey::YtdlpDirectory => "yt-dlp dir",
-                            _ => row.key.cli_label(),
-                        };
-                        writeln!(writer, "  ENV  | {:<14} : {}", label, row.display_value())?;
-                    }
-                }
-                if let Some(error) = &state.error {
-                    writeln!(writer, "  RES  | status        : FAILED")?;
-                    writeln!(writer, "           reason: {}", error)?;
-                }
-                runtime_printed = true;
-            }
-            if !command_printed {
-                if let Some(download) = &state.download {
-                    writeln!(writer)?;
-                    writeln!(writer, "{}", section_header("COMMAND"))?;
-                    if let Some(first) = download.command_lines.first() {
-                        writeln!(writer, "  CMD  | {:<14} : {}", "exec", first)?;
-                    }
-                    for line in download.command_lines.iter().skip(1) {
-                        writeln!(writer, "         {}", line)?;
-                    }
-                    writeln!(writer)?;
-                    writeln!(writer, "{}", section_header("LOG"))?;
-                    command_printed = true;
-                }
-            }
-        }
-        writer.flush()?;
-        if rx.changed().await.is_err() {
-            let final_state = rx.borrow();
-            if !runtime_printed {
-                if let Some(result) = &final_state.result {
-                    writeln!(writer)?;
-                    writeln!(writer, "{}", section_header("RUNTIME"))?;
-                    for row in &result.rows {
-                        let label = match row.key {
-                            ResultKey::RuntimeDirectory => "runtime dir",
-                            ResultKey::YtdlpDirectory => "yt-dlp dir",
-                            _ => row.key.cli_label(),
-                        };
-                        writeln!(writer, "  ENV  | {:<14} : {}", label, row.display_value())?;
-                    }
-                }
-                if finished_at.is_none() {
-                    finished_at = Some(now_string());
-                }
-            }
-            writeln!(writer)?;
-            writeln!(writer, "{}", section_header("RESULT"))?;
-            let finished = finished_at.clone().unwrap_or_else(now_string);
-            let status = if final_state.error.is_some() {
-                "FAILED".to_string()
-            } else if let Some(label) = final_state
-                .download
-                .as_ref()
-                .and_then(|download| download.result.clone())
-            {
-                label
-            } else {
-                "OK".to_string()
-            };
-            writeln!(
-                writer,
-                "  RES  | {:<14} : {:<6} finished: {}",
-                "status", status, finished
-            )?;
-            if let Some(error) = &final_state.error {
-                writeln!(writer, "           reason: {}", error)?;
-            }
-            writeln!(writer, "{}", "=".repeat(ASCII_WIDTH))?;
-            break;
-        }
-    }
-    Ok(())
-}
-
-pub const ASCII_WIDTH: usize = 80;
 
 fn now_string() -> String {
     let format = time::format_description::parse_borrowed::<2>(

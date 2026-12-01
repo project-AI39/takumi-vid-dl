@@ -500,7 +500,8 @@ async fn version_line_is_kept_on_failure() {
     assert!(result.is_err());
     let rows = &actual.result.as_ref().unwrap().rows;
     assert!(
-        rows.iter().any(|row| row.cli_line() == "Node.js: v99.9.9"),
+        rows.iter()
+            .any(|row| row.key == ResultKey::Node && row.value == "v99.9.9"),
         "published result must keep the version row: {rows:?}"
     );
 }

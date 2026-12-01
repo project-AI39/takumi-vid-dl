@@ -1,7 +1,7 @@
 mod app_tests {
     use std::ffi::OsString;
 
-    use crate::app::{download_output, download_request};
+    use crate::app::download_request;
     use crate::cli::Args;
 
     // フル画面 TUI 無効化済み。
@@ -11,12 +11,6 @@ mod app_tests {
     // フル画面 TUI 無効化済み。
     // #[test]
     // fn tui_mode_requires_no_args_and_both_streams_tty() { ... }
-
-    #[test]
-    fn download_output_is_plain_for_both_tty_states() {
-        let _: crate::ui::PlainLineSink<std::io::Stdout, std::io::Stderr> = download_output(true);
-        let _: crate::ui::PlainLineSink<std::io::Stdout, std::io::Stderr> = download_output(false);
-    }
 
     #[test]
     fn no_args_produce_no_download_request() {

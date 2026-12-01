@@ -1,5 +1,3 @@
-use std::collections::VecDeque;
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Stage {
     OsDetection,
@@ -54,25 +52,12 @@ pub enum Outcome {
     Skipped,
 }
 
-pub use super::events::{
-    Completion, DownloadIssueLevel, EventShape, EventSink, Phase, ProgressEvent, StepRef,
-};
+pub use super::events::{Completion, EventShape, EventSink, Phase, ProgressEvent, StepRef};
 pub use super::result::{ResultData, ResultKey, ResultRow};
-
-pub const DOWNLOAD_LOG_LINES: usize = 10;
-
-#[derive(Clone, Debug)]
-pub struct DownloadIssue {
-    pub text: String,
-    pub level: DownloadIssueLevel,
-}
 
 #[derive(Clone, Debug, Default)]
 pub struct DownloadDisplay {
     pub command_lines: Vec<String>,
-    pub logs: Vec<String>,
-    pub issues: VecDeque<DownloadIssue>,
-    pub stderr_lines: usize,
     pub result: Option<String>,
 }
 
@@ -144,30 +129,8 @@ impl ProgressState {
             ProgressEvent::DownloadStarted { command_lines } => {
                 self.download = Some(DownloadDisplay {
                     command_lines,
-                    logs: Vec::new(),
-                    issues: VecDeque::new(),
-                    stderr_lines: 0,
                     result: None,
                 });
-            }
-            ProgressEvent::DownloadLine { text, stderr } => {
-                if let Some(download) = &mut self.download {
-                    if download.logs.len() >= DOWNLOAD_LOG_LINES {
-                        download.logs.remove(0);
-                    }
-                    download.logs.push(text);
-                    if stderr {
-                        download.stderr_lines += 1;
-                    }
-                }
-            }
-            ProgressEvent::DownloadIssue { text, level } => {
-                if let Some(download) = &mut self.download {
-                    if download.issues.len() >= DOWNLOAD_LOG_LINES {
-                        download.issues.pop_front();
-                    }
-                    download.issues.push_back(DownloadIssue { text, level });
-                }
             }
             ProgressEvent::DownloadFinished { label } => {
                 if let Some(download) = &mut self.download {

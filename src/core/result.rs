@@ -12,24 +12,16 @@ pub enum ResultKey {
 }
 
 impl ResultKey {
-    pub fn cli_label(self) -> &'static str {
+    /// ASCII 追記行で使用する正規ラベル。
+    pub fn label(self) -> &'static str {
         match self {
             Self::Platform => "platform",
-            Self::RuntimeDirectory => "runtime directory",
-            Self::YtdlpDirectory => "yt-dlp directory",
+            Self::RuntimeDirectory => "runtime dir",
+            Self::YtdlpDirectory => "yt-dlp dir",
             Self::Node => "Node.js",
             Self::Ffmpeg => "FFmpeg",
             Self::Ffprobe => "ffprobe",
             Self::Ytdlp => "yt-dlp",
-        }
-    }
-
-    pub fn panel_label(self) -> &'static str {
-        match self {
-            Self::Platform => "Platform",
-            Self::RuntimeDirectory => "Runtime",
-            Self::YtdlpDirectory => "yt-dlp dir",
-            other => other.cli_label(),
         }
     }
 }
@@ -50,10 +42,6 @@ impl ResultRow {
                 .map_or(&self.value, |(before, _)| before),
             _ => &self.value,
         }
-    }
-
-    pub fn cli_line(&self) -> String {
-        format!("{}: {}", self.key.cli_label(), self.value)
     }
 }
 
