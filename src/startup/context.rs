@@ -28,11 +28,8 @@ impl BootstrapPlan {
     }
 }
 
-#[derive(Debug)]
-pub struct BootstrapContext {
-    pub state: crate::core::state::State,
-    pub workspace: Workspace,
-    pub client: reqwest::Client,
+#[derive(Debug, Default)]
+pub struct BootstrapArtifacts {
     pub runtime_archive: Option<DownloadedFile>,
     pub runtime_manifest: Option<AggregateManifest>,
     pub runtime_sums: Option<std::collections::HashMap<String, String>>,
@@ -42,8 +39,16 @@ pub struct BootstrapContext {
     pub ytdlp_current: bool,
     pub ytdlp_tag: Option<String>,
     pub ytdlp_artifact: Option<DownloadedFile>,
-    pub versions: Option<Vec<VersionLine>>,
+}
+
+#[derive(Debug)]
+pub struct BootstrapContext {
+    pub state: crate::core::state::State,
+    pub workspace: Workspace,
+    pub client: reqwest::Client,
     pub plan: BootstrapPlan,
+    pub artifacts: BootstrapArtifacts,
+    pub versions: Option<Vec<VersionLine>>,
     pub now: OffsetDateTime,
 }
 
@@ -59,17 +64,9 @@ impl BootstrapContext {
             state,
             workspace,
             client,
-            runtime_archive: None,
-            runtime_manifest: None,
-            runtime_sums: None,
-            remote_tools: None,
-            runtime_stage_dir: None,
-            changed: HashSet::new(),
-            ytdlp_current: false,
-            ytdlp_tag: None,
-            ytdlp_artifact: None,
-            versions: None,
             plan,
+            artifacts: BootstrapArtifacts::default(),
+            versions: None,
             now,
         }
     }

@@ -5,16 +5,21 @@ use tokio::sync::watch;
 
 use crate::cli;
 use crate::core::layout;
-use crate::core::progress::{EventSink, ProgressEvent, ProgressState, ResultData};
+use crate::core::progress::{EventSink, ProgressEvent, ProgressState};
 use crate::core::state::State;
 use crate::infra::workspace::Workspace;
 use crate::startup;
 
 use crate::infra::http;
 use crate::infra::workspace;
-use crate::phase;
 use crate::ui;
 use crate::video;
+
+impl EventSink for tokio::sync::watch::Sender<ProgressState> {
+    fn emit(&self, event: ProgressEvent) {
+        self.send_modify(|state| state.apply(event));
+    }
+}
 
 /// フェーズ順とイベント channel / UI task の寿命を所有する。
 pub async fn run() -> Result<()> {
@@ -28,39 +33,8 @@ pub async fn run() -> Result<()> {
     let workspace = workspace::discover(root, detected)?;
     let state = workspace::load(&workspace.state_path)?;
 
-    // フル画面 TUI は無効化済み。常に追記行 ASCII ルートを使う。
-    // if use_tui_mode(&args, stdin().is_terminal(), stdout().is_terminal()) {
-    //     return run_tui(workspace, state).await;
-    // }
-
     run_legacy(args, workspace, state).await
 }
-
-/// 引数なしで stdin と stdout が両方 TTY のときだけフル画面 UI を使う。
-///
-/// 片方でも TTY でなければキー入力または描画ができないため、既存ルートへ戻す。
-#[allow(dead_code)]
-pub(crate) fn use_tui_mode(_args: &cli::Args, _stdin_tty: bool, _stdout_tty: bool) -> bool {
-    // フル画面 TUI 無効化: 常に false。
-    false
-}
-
-// フル画面 TUI 無効化済み。
-// async fn run_tui(workspace: Workspace, state: State) -> Result<()> {
-//     let (tx, rx) = watch::channel(ProgressState::default());
-//     let ytdlp_path = workspace.paths.ytdlp_exe(workspace.platform);
-//     let (ui_result, outcome) = tokio::join!(
-//         ui::tui::run(rx, ytdlp_path),
-//         startup::run(&tx, workspace, state, http::client())
-//     );
-//     combine_tui_outcomes(ui_result, outcome)
-// }
-
-// フル画面 TUI 無効化済み。
-// fn combine_tui_outcomes(ui: Result<()>, bootstrap: Result<()>) -> Result<()> {
-//     bootstrap?;
-//     ui
-// }
 
 /// bootstrap の後に download を実行する。出力は `Output` 1箇所へ集約する。
 async fn run_legacy(args: cli::Args, workspace: Workspace, state: State) -> Result<()> {
@@ -78,26 +52,22 @@ async fn run_legacy(args: cli::Args, workspace: Workspace, state: State) -> Resu
                     .ytdlp_exe(download_workspace.platform);
                 let argv = video::ytdlp_argv(&request, &download_workspace.paths);
                 let command = video::command_display(&exe, &argv);
-                tx.emit(ProgressEvent::DownloadStarted {
-                    command_lines: vec![command],
-                });
+                tx.emit(ProgressEvent::DownloadStarted { command });
 
-                let mut ctx = video::DownloadContext {
-                    request,
-                    ..Default::default()
-                };
-                if let Err(error) = phase::run_phase(
-                    &mut ctx,
-                    &video::DownloadRunner::new(download_workspace, output_ref),
-                    &NoopSink,
-                    |_| ResultData::default(),
-                )
-                .await
-                {
-                    outcome = Err(error);
+                match video::execute(&request, &download_workspace, output_ref).await {
+                    Ok(status) => {
+                        let label = ui::result_label(output_ref.stderr_lines(), status.code());
+                        tx.emit(ProgressEvent::DownloadFinished { label });
+                        if !status.success() {
+                            outcome = Err(anyhow::anyhow!("yt-dlp が失敗しました: {status}"));
+                        }
+                    }
+                    Err(error) => {
+                        let label = ui::result_label(output_ref.stderr_lines(), None);
+                        tx.emit(ProgressEvent::DownloadFinished { label });
+                        outcome = Err(error);
+                    }
                 }
-                let label = ui::result_label(output_ref.stderr_lines(), ctx.last_exit_code);
-                tx.emit(ProgressEvent::DownloadFinished { label });
             }
         }
         drop(tx);
@@ -120,12 +90,6 @@ fn download_request(args: cli::Args) -> Option<video::DownloadRequest> {
         wants_ffmpeg_default: args.wants_ffmpeg_default,
         wants_encoding_default: args.wants_encoding_default,
     })
-}
-
-struct NoopSink;
-
-impl EventSink for NoopSink {
-    fn emit(&self, _event: ProgressEvent) {}
 }
 
 #[cfg(test)]

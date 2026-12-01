@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::io::Write;
+use std::sync::OnceLock;
 use time::OffsetDateTime;
 
 pub const VERSION: &str = "v0.1.0";
@@ -114,7 +115,7 @@ impl<W: Write, E: Write> Output<W, E> {
                     if printed[index] {
                         continue;
                     }
-                    let (label, desc) = stage_preflight(*stage);
+                    let (label, desc) = (stage.label(), stage.description());
                     match status {
                         StageStatus::Success => {
                             self.write_out(&preflight_row(label, desc, "OK"))?;
@@ -142,12 +143,7 @@ impl<W: Write, E: Write> Output<W, E> {
                     if let Some(download) = &state.download {
                         self.write_out("")?;
                         self.write_out(&section_header("COMMAND"))?;
-                        if let Some(first) = download.command_lines.first() {
-                            self.write_out(&format!("  CMD  | {:<14} : {}", "exec", first))?;
-                        }
-                        for line in download.command_lines.iter().skip(1) {
-                            self.write_out(&format!("         {}", line))?;
-                        }
+                        self.write_out(&format!("  CMD  | {:<14} : {}", "exec", download.command))?;
                         self.write_out("")?;
                         self.write_out(&section_header("LOG"))?;
                         command_printed = true;
@@ -205,6 +201,74 @@ impl<W: Write, E: Write> Output<W, E> {
         }
         Ok(())
     }
+
+    /// 固定時刻で完全なダッシュボードを 1 回描画する。ゴールデンテストと `render` の最終出力の基準。
+    pub fn write_dashboard(
+        &self,
+        state: &ProgressState,
+        started_at: &str,
+        finished_at: &str,
+    ) -> Result<()> {
+        for line in banner_lines_at(started_at) {
+            self.write_out(&line)?;
+        }
+        self.write_out("")?;
+        self.write_out(&section_header("PREFLIGHT"))?;
+
+        for (stage, status) in &state.stages {
+            let (label, desc) = (stage.label(), stage.description());
+            match status {
+                StageStatus::Success => {
+                    self.write_out(&preflight_row(label, desc, "OK"))?;
+                }
+                StageStatus::Failed(reason) => {
+                    self.write_out(&preflight_row(label, desc, "ERROR"))?;
+                    self.write_out(&format!("           reason: {}", reason))?;
+                }
+                _ => {}
+            }
+        }
+
+        if state.result.is_some() || state.finished {
+            self.write_out("")?;
+            self.write_runtime(state)?;
+            if let Some(error) = &state.error {
+                self.write_out("  RES  | status        : FAILED")?;
+                self.write_out(&format!("           reason: {}", error))?;
+            }
+        }
+
+        if let Some(download) = &state.download {
+            self.write_out("")?;
+            self.write_out(&section_header("COMMAND"))?;
+            self.write_out(&format!("  CMD  | {:<14} : {}", "exec", download.command))?;
+            self.write_out("")?;
+            self.write_out(&section_header("LOG"))?;
+        }
+
+        self.write_out("")?;
+        self.write_out(&section_header("RESULT"))?;
+        let status = if state.error.is_some() {
+            "FAILED".to_string()
+        } else if let Some(label) = state
+            .download
+            .as_ref()
+            .and_then(|download| download.result.clone())
+        {
+            label
+        } else {
+            "OK".to_string()
+        };
+        self.write_out(&format!(
+            "  RES  | {:<14} : {:<6} finished: {}",
+            "status", status, finished_at
+        ))?;
+        if let Some(error) = &state.error {
+            self.write_out(&format!("           reason: {}", error))?;
+        }
+        self.write_out(&"=".repeat(ASCII_WIDTH))?;
+        Ok(())
+    }
 }
 
 impl<W: Write, E: Write> LineSink for Output<W, E> {
@@ -220,25 +284,32 @@ impl<W: Write, E: Write> LineSink for Output<W, E> {
 }
 
 fn banner_lines() -> Vec<String> {
+    banner_lines_at(&now_string())
+}
+
+fn banner_lines_at(started_at: &str) -> Vec<String> {
     vec![
         "=".repeat(ASCII_WIDTH),
         format!(
             "  TAKUMI VID DL  {}   |   mode: cli   |   started: {}",
-            VERSION,
-            now_string()
+            VERSION, started_at
         ),
         "=".repeat(ASCII_WIDTH),
     ]
 }
 
 fn now_string() -> String {
-    let format = time::format_description::parse_borrowed::<2>(
-        "[year]-[month]-[day] [hour]:[minute]:[second]",
-    )
-    .unwrap();
+    static FORMAT: OnceLock<Vec<time::format_description::BorrowedFormatItem<'static>>> =
+        OnceLock::new();
+    let format = FORMAT.get_or_init(|| {
+        time::format_description::parse_borrowed::<2>(
+            "[year]-[month]-[day] [hour]:[minute]:[second]",
+        )
+        .unwrap()
+    });
     OffsetDateTime::now_local()
         .ok()
-        .and_then(|dt| dt.format(&format).ok())
+        .and_then(|dt| dt.format(format.as_slice()).ok())
         .unwrap_or_else(|| "unknown".to_string())
 }
 
@@ -250,19 +321,6 @@ fn section_header(name: &str) -> String {
 
 fn preflight_row(label: &str, desc: &str, status: &str) -> String {
     format!("  CHK  | {:<14} : {:<40} [ {} ]", label, desc, status)
-}
-
-fn stage_preflight(stage: Stage) -> (&'static str, &'static str) {
-    match stage {
-        Stage::OsDetection => ("os", "detecting host platform"),
-        Stage::RuntimeDownload => ("runtime dl", "downloading runtime archive"),
-        Stage::RuntimeChecksum => ("checksum", "verifying runtime checksum"),
-        Stage::RuntimeExtract => ("extract", "extracting runtime archive"),
-        Stage::RuntimeInstall => ("install", "installing runtime files"),
-        Stage::YtdlpDownload => ("yt-dlp dl", "downloading yt-dlp"),
-        Stage::YtdlpInstall => ("yt-dlp install", "installing yt-dlp"),
-        Stage::VersionCheck => ("version", "checking tool & runtime versions"),
-    }
 }
 
 #[cfg(test)]

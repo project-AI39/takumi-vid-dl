@@ -42,23 +42,6 @@ pub fn yt_dlp_path_env(runtime: &RuntimePaths) -> Result<OsString> {
     yt_dlp_path_env_from(runtime, existing.as_deref())
 }
 
-/// `\n` と `\r` の両方を行区切りとして扱い、完全な行だけを返す。
-/// 末尾の途中行は `pending` に残す。
-pub fn split_lines(text: &str, pending: &mut String) -> Vec<String> {
-    let mut lines = Vec::new();
-    for ch in text.chars() {
-        match ch {
-            '\n' | '\r' => {
-                if !pending.is_empty() {
-                    lines.push(std::mem::take(pending));
-                }
-            }
-            _ => pending.push(ch),
-        }
-    }
-    lines
-}
-
 /// 読み取ったチャンクを行へ分割し、sink へ渡す。端末への書き込みは行わない。
 ///
 /// マルチバイト UTF-8 文字がチャンク境界で分断されても壊れないよう、

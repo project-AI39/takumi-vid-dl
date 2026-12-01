@@ -6,7 +6,6 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use zip::ZipArchive;
 
-use crate::core::layout::RuntimePaths;
 use crate::core::state::Component;
 
 #[cfg(unix)]
@@ -18,38 +17,50 @@ fn is_executable_name(name: &str) -> bool {
 }
 
 fn component_for_path(path: &Path) -> Result<Option<Component>> {
-    let text = path.to_string_lossy().replace('\\', "/");
-    match text.as_str() {
-        _ if text == RuntimePaths::MANIFEST => Ok(None),
-        _ if text == format!("{}/ffmpeg", RuntimePaths::FFMPEG)
-            || text == format!("{}/ffmpeg.exe", RuntimePaths::FFMPEG) =>
-        {
-            Ok(Some(Component::Ffmpeg))
-        }
-        _ if text == format!("{}/ffprobe", RuntimePaths::FFMPEG)
-            || text == format!("{}/ffprobe.exe", RuntimePaths::FFMPEG) =>
-        {
-            Ok(Some(Component::Ffprobe))
-        }
-        _ if text.starts_with(format!("{}/", RuntimePaths::NODE).as_str()) => {
-            Ok(Some(Component::Node))
-        }
-        _ if text.starts_with(format!("{}/", RuntimePaths::FFMPEG).as_str()) => {
-            let name = path
-                .file_name()
-                .and_then(|value| value.to_str())
-                .unwrap_or_default();
-            ensure!(
-                matches!(
-                    name,
-                    "LICENSE.txt" | "SOURCE.md" | "THIRD_PARTY_NOTICES.txt"
-                ),
-                "unexpected runtime entry: {text}"
-            );
-            Ok(Some(Component::Ffmpeg))
-        }
-        _ => bail!("entry outside runtime root: {text}"),
+    let mut components = path.components();
+    let first = components.next();
+    match first {
+        Some(PathComponent::Normal(name)) if name == "runtime" => {}
+        _ => bail!("entry outside runtime root: {}", path.display()),
     }
+    let second = match components.next() {
+        Some(PathComponent::Normal(name)) => name.to_string_lossy().to_string(),
+        _ => bail!("entry outside runtime root: {}", path.display()),
+    };
+
+    if second == "manifest.json" && components.next().is_none() {
+        return Ok(None);
+    }
+    if second == "node" {
+        if components.next().is_none() {
+            bail!("entry outside runtime root: {}", path.display());
+        }
+        return Ok(Some(Component::Node));
+    }
+    if second == "ffmpeg" {
+        if components.next().is_none() {
+            bail!("entry outside runtime root: {}", path.display());
+        }
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
+        if name == "ffmpeg"
+            || name == "ffmpeg.exe"
+            || name.starts_with("ffmpeg")
+            || matches!(
+                name,
+                "LICENSE.txt" | "SOURCE.md" | "THIRD_PARTY_NOTICES.txt"
+            )
+        {
+            return Ok(Some(Component::Ffmpeg));
+        }
+        if name == "ffprobe" || name == "ffprobe.exe" || name.starts_with("ffprobe") {
+            return Ok(Some(Component::Ffprobe));
+        }
+        bail!("unexpected runtime entry: {}", path.display());
+    }
+    bail!("entry outside runtime root: {}", path.display())
 }
 
 pub fn extract_runtime(

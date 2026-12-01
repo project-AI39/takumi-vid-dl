@@ -30,18 +30,23 @@ impl Stage {
                 workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
                 let (manifest, sums, artifact) =
                     runtime::fetch_runtime(&ctx.workspace, &ctx.client).await?;
-                ctx.runtime_manifest = Some(manifest);
-                ctx.runtime_sums = Some(sums);
-                ctx.runtime_archive = Some(artifact);
+                ctx.artifacts.runtime_manifest = Some(manifest);
+                ctx.artifacts.runtime_sums = Some(sums);
+                ctx.artifacts.runtime_archive = Some(artifact);
                 Ok(Outcome::Done)
             }
             Stage::RuntimeChecksum => {
-                let (Some(manifest), Some(sums), Some(artifact)) = (
-                    ctx.runtime_manifest.as_ref(),
-                    ctx.runtime_sums.as_ref(),
-                    ctx.runtime_archive.as_ref(),
-                ) else {
+                if !plan.runtime_needed {
                     return Ok(Outcome::Skipped);
+                }
+                let (Some(manifest), Some(sums), Some(artifact)) = (
+                    ctx.artifacts.runtime_manifest.as_ref(),
+                    ctx.artifacts.runtime_sums.as_ref(),
+                    ctx.artifacts.runtime_archive.as_ref(),
+                ) else {
+                    return Err(anyhow::anyhow!(
+                        "runtime manifest, checksums, or archive is missing"
+                    ));
                 };
                 let tools =
                     runtime::verify_runtime(manifest, sums, artifact, ctx.workspace.platform)?;
@@ -49,40 +54,55 @@ impl Stage {
                     verify::compare_components(&ctx.local_tools(), &tools)
                         .into_iter()
                         .collect();
-                ctx.changed.extend(changed.iter().copied());
+                ctx.artifacts.changed.extend(changed.iter().copied());
                 runtime::finalize_unchanged(&mut ctx.state, &tools, &changed, now);
                 workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
-                ctx.remote_tools = Some(tools);
+                ctx.artifacts.remote_tools = Some(tools);
                 Ok(Outcome::Done)
             }
             Stage::RuntimeExtract => {
-                if ctx.changed.is_empty() {
+                if !plan.runtime_needed {
                     return Ok(Outcome::Skipped);
                 }
-                let (Some(manifest), Some(artifact)) =
-                    (ctx.runtime_manifest.as_ref(), ctx.runtime_archive.as_ref())
-                else {
+                if ctx.artifacts.changed.is_empty() {
                     return Ok(Outcome::Skipped);
+                }
+                let (Some(manifest), Some(artifact)) = (
+                    ctx.artifacts.runtime_manifest.as_ref(),
+                    ctx.artifacts.runtime_archive.as_ref(),
+                ) else {
+                    return Err(anyhow::anyhow!("runtime manifest or archive is missing"));
                 };
-                let dir = runtime::extract_staged(&ctx.workspace, artifact, manifest, &ctx.changed)
-                    .await?;
-                ctx.runtime_stage_dir = Some(dir);
+                let dir = runtime::extract_staged(
+                    &ctx.workspace,
+                    artifact,
+                    manifest,
+                    &ctx.artifacts.changed,
+                )
+                .await?;
+                ctx.artifacts.runtime_stage_dir = Some(dir);
                 Ok(Outcome::Done)
             }
             Stage::RuntimeInstall => {
-                if ctx.changed.is_empty() {
+                if !plan.runtime_needed {
                     return Ok(Outcome::Skipped);
                 }
-                let (Some(dir), Some(tools)) =
-                    (ctx.runtime_stage_dir.as_deref(), ctx.remote_tools.as_ref())
-                else {
+                if ctx.artifacts.changed.is_empty() {
                     return Ok(Outcome::Skipped);
+                }
+                let (Some(dir), Some(tools)) = (
+                    ctx.artifacts.runtime_stage_dir.as_deref(),
+                    ctx.artifacts.remote_tools.as_ref(),
+                ) else {
+                    return Err(anyhow::anyhow!(
+                        "runtime stage directory or remote tools are missing"
+                    ));
                 };
                 let tools = tools.clone();
                 runtime::install_staged(
                     &ctx.workspace,
                     dir,
-                    &ctx.changed,
+                    &ctx.artifacts.changed,
                     &tools,
                     &mut ctx.state,
                     now,
@@ -103,20 +123,21 @@ impl Stage {
                     .clone();
                 let (tag, artifact) =
                     ytdlp::fetch_ytdlp(&ctx.workspace, &ctx.client, &installed).await?;
-                ctx.ytdlp_current = artifact.is_none();
-                if ctx.ytdlp_current {
+                ctx.artifacts.ytdlp_current = artifact.is_none();
+                if ctx.artifacts.ytdlp_current {
                     ytdlp::finalize_current(&mut ctx.state, &tag, now);
                     workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
                 }
-                ctx.ytdlp_artifact = artifact;
-                ctx.ytdlp_tag = Some(tag);
+                ctx.artifacts.ytdlp_artifact = artifact;
+                ctx.artifacts.ytdlp_tag = Some(tag);
                 Ok(Outcome::Done)
             }
             Stage::YtdlpInstall => {
-                let Some(artifact) = ctx.ytdlp_artifact.clone() else {
+                let Some(artifact) = ctx.artifacts.ytdlp_artifact.clone() else {
                     return Ok(Outcome::Skipped);
                 };
                 let tag = ctx
+                    .artifacts
                     .ytdlp_tag
                     .clone()
                     .ok_or_else(|| anyhow!("yt-dlp release tag is missing"))?;

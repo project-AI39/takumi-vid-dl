@@ -17,6 +17,19 @@ impl RuntimePaths {
     pub const YTDLP: &'static str = "runtime/yt-dlp";
     pub const MANIFEST: &'static str = "runtime/manifest.json";
 
+    pub const NODE_SEGMENT: &'static str = "node";
+    pub const FFMPEG_SEGMENT: &'static str = "ffmpeg";
+    pub const YTDLP_SEGMENT: &'static str = "yt-dlp";
+    pub const MANIFEST_NAME: &'static str = "manifest.json";
+
+    pub fn exe_suffix() -> &'static str {
+        if cfg!(windows) {
+            ".exe"
+        } else {
+            ""
+        }
+    }
+
     pub fn new(runtime_root: &Path) -> Self {
         Self {
             node_dir: runtime_root.join("node"),
@@ -28,7 +41,7 @@ impl RuntimePaths {
 
     pub fn ytdlp_exe(&self, platform: Platform) -> PathBuf {
         let asset = ytdlp_asset(platform);
-        let suffix = if cfg!(windows) { ".exe" } else { "" };
+        let suffix = Self::exe_suffix();
         let name = if asset.ends_with(".exe") {
             asset.to_string()
         } else {

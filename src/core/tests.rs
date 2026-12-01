@@ -5,9 +5,7 @@ use time::OffsetDateTime;
 use crate::core::layout::{
     detect, from_os_arch, runtime_asset, ytdlp_asset, Platform, RuntimePaths,
 };
-use crate::core::progress::{
-    Completion, EventShape, Phase, ProgressEvent, ProgressState, Stage, StageStatus, StepRef,
-};
+use crate::core::progress::{Completion, ProgressEvent, ProgressState, Stage, StageStatus};
 use crate::core::result::{ResultData, ResultKey, ResultRow};
 use crate::core::state::{mark_checked, mark_updated, needs_check, Component, State};
 use crate::core::verify::{
@@ -362,6 +360,38 @@ mod progress_tests {
     use crate::startup::BootstrapContext;
     use std::time::Duration;
 
+    fn resolved(state: &ProgressState) -> usize {
+        state
+            .stages
+            .iter()
+            .filter(|(_, status)| matches!(status, StageStatus::Success | StageStatus::Skipped))
+            .count()
+    }
+
+    fn skipped(state: &ProgressState) -> usize {
+        state
+            .stages
+            .iter()
+            .filter(|(_, status)| matches!(status, StageStatus::Skipped))
+            .count()
+    }
+
+    fn apply_success(state: &mut ProgressState, data: ResultData) {
+        for row in data.rows {
+            state.apply(ProgressEvent::ResultRow { row });
+        }
+        state.apply(ProgressEvent::Finished {
+            elapsed: data.elapsed,
+        });
+    }
+
+    fn apply_failure(state: &mut ProgressState, message: &str, data: ResultData) {
+        state.apply(ProgressEvent::Failed {
+            message: message.into(),
+        });
+        apply_success(state, data);
+    }
+
     #[test]
     fn result_keys_keep_display_labels() {
         assert_eq!(ResultKey::Platform.label(), "platform");
@@ -393,28 +423,23 @@ mod progress_tests {
     fn apply_runs_start_then_terminal_and_keeps_partial_result() {
         let mut state = ProgressState::default();
         state.apply(ProgressEvent::StepStarted {
-            phase: Phase::Bootstrap,
-            step: StepRef::Bootstrap(Stage::OsDetection),
+            step: Stage::OsDetection,
         });
         assert_eq!(state.stages[0].1, StageStatus::Running);
         state.apply(ProgressEvent::StepCompleted {
-            phase: Phase::Bootstrap,
-            step: StepRef::Bootstrap(Stage::OsDetection),
+            step: Stage::OsDetection,
             completion: Completion::Success,
         });
         assert_eq!(state.stages[0].1, StageStatus::Success);
         state.apply(ProgressEvent::StepStarted {
-            phase: Phase::Bootstrap,
-            step: StepRef::Bootstrap(Stage::RuntimeDownload),
+            step: Stage::RuntimeDownload,
         });
         state.apply(ProgressEvent::StepCompleted {
-            phase: Phase::Bootstrap,
-            step: StepRef::Bootstrap(Stage::RuntimeDownload),
+            step: Stage::RuntimeDownload,
             completion: Completion::Failed("boom".into()),
         });
         state.apply(ProgressEvent::StepCompleted {
-            phase: Phase::Bootstrap,
-            step: StepRef::Bootstrap(Stage::RuntimeChecksum),
+            step: Stage::RuntimeChecksum,
             completion: Completion::Aborted,
         });
         state.apply(ProgressEvent::ResultRow {
@@ -424,7 +449,6 @@ mod progress_tests {
             },
         });
         state.apply(ProgressEvent::Failed {
-            phase: Phase::Bootstrap,
             message: "boom".into(),
         });
         state.apply(ProgressEvent::Finished {
@@ -451,7 +475,7 @@ mod progress_tests {
             .stages
             .iter()
             .all(|(_, status)| *status == StageStatus::Pending));
-        assert_eq!(state.resolved(), 0);
+        assert_eq!(resolved(&state), 0);
     }
 
     #[test]
@@ -474,14 +498,15 @@ mod progress_tests {
             }],
             elapsed: Duration::from_millis(1200),
         };
-        state.finish_success(result);
+        apply_success(&mut state, result);
         assert!(state.finished);
         assert!(state.result.is_some());
         assert!(state.error.is_none());
 
         let mut failed = ProgressState::default();
-        failed.finish_error(
-            "boom".into(),
+        apply_failure(
+            &mut failed,
+            "boom",
             ResultData {
                 rows: vec![ResultRow {
                     key: ResultKey::Platform,
@@ -513,19 +538,19 @@ mod progress_tests {
             plan,
             time::OffsetDateTime::now_utc(),
         );
-        assert!(ctx.runtime_archive.is_none());
-        assert!(ctx.runtime_manifest.is_none());
-        assert!(ctx.changed.is_empty());
-        assert!(ctx.ytdlp_artifact.is_none());
+        assert!(ctx.artifacts.runtime_archive.is_none());
+        assert!(ctx.artifacts.runtime_manifest.is_none());
+        assert!(ctx.artifacts.changed.is_empty());
+        assert!(ctx.artifacts.ytdlp_artifact.is_none());
         assert!(ctx.versions.is_none());
 
-        ctx.changed.insert(Component::Node);
+        ctx.artifacts.changed.insert(Component::Node);
         ctx.versions = Some(vec![crate::core::versions::VersionLine {
             tool: crate::core::versions::Tool::Node,
             text: "v26.13.1".into(),
         }]);
 
-        assert!(ctx.changed.contains(&Component::Node));
+        assert!(ctx.artifacts.changed.contains(&Component::Node));
         assert_eq!(ctx.versions.as_ref().unwrap()[0].text, "v26.13.1");
         std::fs::remove_dir_all(&ctx.workspace.root).unwrap();
     }
@@ -537,17 +562,31 @@ mod progress_tests {
         state.set(Stage::RuntimeDownload, StageStatus::Skipped);
         state.set(Stage::RuntimeChecksum, StageStatus::Skipped);
         state.set(Stage::YtdlpDownload, StageStatus::Failed("x".into()));
-        assert_eq!(state.resolved(), 3);
-        assert_eq!(state.skipped(), 2);
-        assert!(state.failed());
+        assert_eq!(resolved(&state), 3);
+        assert_eq!(skipped(&state), 2);
+        assert!(state
+            .stages
+            .iter()
+            .any(|(_, status)| matches!(status, StageStatus::Failed(_))));
     }
 
     #[test]
     fn aborted_stages_are_not_counted() {
         let mut state = ProgressState::default();
         state.set(Stage::OsDetection, StageStatus::Success);
-        state.abort_pending();
-        assert_eq!(state.resolved(), 1);
+        let pending: Vec<Stage> = state
+            .stages
+            .iter()
+            .filter(|(_, status)| *status == StageStatus::Pending)
+            .map(|(stage, _)| *stage)
+            .collect();
+        for stage in pending {
+            state.apply(ProgressEvent::StepCompleted {
+                step: stage,
+                completion: Completion::Aborted,
+            });
+        }
+        assert_eq!(resolved(&state), 1);
         assert_eq!(state.stages[1].1, StageStatus::Aborted);
         assert!(state
             .stages
@@ -559,28 +598,29 @@ mod progress_tests {
     fn download_event_shapes_follow_command_result_order() {
         let events = [
             ProgressEvent::DownloadStarted {
-                command_lines: vec!["exe".into()],
+                command: "exe".into(),
             },
             ProgressEvent::DownloadFinished { label: "OK".into() },
         ];
-        let shapes: Vec<EventShape> = events.iter().map(ProgressEvent::shape).collect();
-        assert_eq!(
-            shapes,
-            vec![
-                EventShape::DownloadStarted(vec!["exe".into()]),
-                EventShape::DownloadFinished("OK".into()),
-            ]
-        );
+        assert_eq!(events.len(), 2);
+        assert!(matches!(
+            &events[0],
+            ProgressEvent::DownloadStarted { command } if command == "exe"
+        ));
+        assert!(matches!(
+            &events[1],
+            ProgressEvent::DownloadFinished { label } if label == "OK"
+        ));
     }
 
     #[test]
     fn download_events_keep_command_and_result() {
         let mut state = ProgressState::default();
         state.apply(ProgressEvent::DownloadStarted {
-            command_lines: vec!["exe --encoding utf-8".into()],
+            command: "exe --encoding utf-8".into(),
         });
         let display = state.download.as_ref().unwrap();
-        assert_eq!(display.command_lines, ["exe --encoding utf-8"]);
+        assert_eq!(display.command, "exe --encoding utf-8");
         assert!(display.result.is_none());
 
         state.apply(ProgressEvent::DownloadFinished { label: "OK".into() });

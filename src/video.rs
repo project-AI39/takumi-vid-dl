@@ -1,15 +1,13 @@
 use std::ffi::{OsStr, OsString};
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{ensure, Result};
 
 use crate::core::layout::RuntimePaths;
 use crate::core::output::LineSink;
-use crate::core::progress::{Outcome, Phase, StepRef};
 use crate::infra::process;
 use crate::infra::workspace::Workspace;
-use crate::phase::PhaseRunner;
 
 /// yt-dlp へ渡す argv と、ランタイム既定値の要否を保持する入力。
 #[derive(Clone, Debug)]
@@ -29,36 +27,6 @@ impl Default for DownloadRequest {
             wants_encoding_default: true,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DownloadStep {
-    Prepare,
-    Execute,
-}
-
-impl DownloadStep {
-    pub fn label(self) -> &'static str {
-        match self {
-            DownloadStep::Prepare => "prepare",
-            DownloadStep::Execute => "execute",
-        }
-    }
-}
-
-/// Prepare が確定させた実行情報。3つが同時に揃うことを型で保証する。
-#[derive(Clone, Debug)]
-pub struct Prepared {
-    pub argv: Vec<OsString>,
-    pub path: PathBuf,
-    pub path_env: OsString,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct DownloadContext {
-    pub request: DownloadRequest,
-    pub prepared: Option<Prepared>,
-    pub last_exit_code: Option<i32>,
 }
 
 /// yt-dlp へ渡す argv を組み立てる。ユーザー引数は順序・内容を変えず、
@@ -179,70 +147,25 @@ pub fn command_display(path: &Path, argv: &[OsString]) -> String {
     parts.join(" ")
 }
 
-pub struct DownloadRunner<'a> {
-    pub workspace: Workspace,
-    pub lines: &'a dyn LineSink,
-}
-
-impl<'a> DownloadRunner<'a> {
-    pub fn new(workspace: Workspace, lines: &'a dyn LineSink) -> Self {
-        Self { workspace, lines }
-    }
-}
-
-impl PhaseRunner for DownloadRunner<'_> {
-    type Step = DownloadStep;
-    type Context = DownloadContext;
-
-    const PHASE: Phase = Phase::Download;
-
-    fn steps() -> &'static [DownloadStep] {
-        &[DownloadStep::Prepare, DownloadStep::Execute]
-    }
-
-    fn step_ref(step: DownloadStep) -> StepRef {
-        StepRef::Download(step.label())
-    }
-
-    async fn run<'a>(
-        &'a self,
-        step: DownloadStep,
-        ctx: &'a mut DownloadContext,
-    ) -> Result<Outcome> {
-        match step {
-            DownloadStep::Prepare => {
-                let path = self.workspace.paths.ytdlp_exe(self.workspace.platform);
-                ensure!(
-                    path.is_file(),
-                    "yt-dlp が配置されていません: {}",
-                    path.display()
-                );
-                let argv = ytdlp_argv(&ctx.request, &self.workspace.paths);
-                ctx.prepared = Some(Prepared {
-                    argv,
-                    path_env: process::yt_dlp_path_env(&self.workspace.paths)?,
-                    path,
-                });
-                Ok(Outcome::Done)
-            }
-            DownloadStep::Execute => {
-                let prepared = ctx
-                    .prepared
-                    .take()
-                    .ok_or_else(|| anyhow::anyhow!("ダウンロードが準備されていません"))?;
-                let status = process::run_ytdlp(
-                    &prepared.path,
-                    &prepared.argv,
-                    &prepared.path_env,
-                    self.lines,
-                )
-                .await?;
-                ctx.last_exit_code = status.code();
-                ensure!(status.success(), "yt-dlp が失敗しました: {status}");
-                Ok(Outcome::Done)
-            }
-        }
-    }
+/// 配置済み yt-dlp を直接起動し、終了ステータスを返す。
+///
+/// 準備（配置確認・argv 構築・PATH 構築）と実行（子プロセス起動）を内部の 2 ステップで行う。
+/// 非ゼロ終了は `Err` ではなく `Ok(ExitStatus)` で返し、エラー理由の生成と
+/// `DownloadFinished` の発行は呼び出し側（`app`）が行う。
+pub async fn execute(
+    request: &DownloadRequest,
+    workspace: &Workspace,
+    lines: &dyn LineSink,
+) -> Result<std::process::ExitStatus> {
+    let path = workspace.paths.ytdlp_exe(workspace.platform);
+    ensure!(
+        path.is_file(),
+        "yt-dlp が配置されていません: {}",
+        path.display()
+    );
+    let argv = ytdlp_argv(request, &workspace.paths);
+    let path_env = process::yt_dlp_path_env(&workspace.paths)?;
+    process::run_ytdlp(&path, &argv, &path_env, lines).await
 }
 
 #[cfg(test)]

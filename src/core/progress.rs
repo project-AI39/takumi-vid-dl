@@ -1,63 +1,11 @@
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Stage {
-    OsDetection,
-    RuntimeDownload,
-    RuntimeChecksum,
-    RuntimeExtract,
-    RuntimeInstall,
-    YtdlpDownload,
-    YtdlpInstall,
-    VersionCheck,
-}
+pub use crate::core::model::{Outcome, Stage, StageStatus};
 
-impl Stage {
-    pub const ALL: [Stage; 8] = [
-        Stage::OsDetection,
-        Stage::RuntimeDownload,
-        Stage::RuntimeChecksum,
-        Stage::RuntimeExtract,
-        Stage::RuntimeInstall,
-        Stage::YtdlpDownload,
-        Stage::YtdlpInstall,
-        Stage::VersionCheck,
-    ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Stage::OsDetection => "OS detection",
-            Stage::RuntimeDownload => "Runtime download",
-            Stage::RuntimeChecksum => "Runtime checksum",
-            Stage::RuntimeExtract => "Runtime extract",
-            Stage::RuntimeInstall => "Runtime install",
-            Stage::YtdlpDownload => "yt-dlp download",
-            Stage::YtdlpInstall => "yt-dlp install",
-            Stage::VersionCheck => "Version check",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum StageStatus {
-    Pending,
-    Running,
-    Success,
-    Skipped,
-    Aborted,
-    Failed(String),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Outcome {
-    Done,
-    Skipped,
-}
-
-pub use super::events::{Completion, EventShape, EventSink, Phase, ProgressEvent, StepRef};
+pub use super::events::{Completion, EventSink, ProgressEvent};
 pub use super::result::{ResultData, ResultKey, ResultRow};
 
 #[derive(Clone, Debug, Default)]
 pub struct DownloadDisplay {
-    pub command_lines: Vec<String>,
+    pub command: String,
     pub result: Option<String>,
 }
 
@@ -85,34 +33,21 @@ impl Default for ProgressState {
     }
 }
 
-impl EventSink for tokio::sync::watch::Sender<ProgressState> {
-    fn emit(&self, event: ProgressEvent) {
-        self.send_modify(|state| state.apply(event));
-    }
-}
-
 impl ProgressState {
     /// イベントから状態を導く唯一の更新経路。
     pub fn apply(&mut self, event: ProgressEvent) {
         match event {
-            ProgressEvent::PhaseStarted { .. } | ProgressEvent::PhaseCompleted { .. } => {}
-            ProgressEvent::StepStarted { step, .. } => {
-                if let StepRef::Bootstrap(stage) = step {
-                    self.set(stage, StageStatus::Running);
-                }
+            ProgressEvent::StepStarted { step } => {
+                self.set(step, StageStatus::Running);
             }
-            ProgressEvent::StepCompleted {
-                step, completion, ..
-            } => {
+            ProgressEvent::StepCompleted { step, completion } => {
                 let status = match completion {
                     Completion::Success => StageStatus::Success,
                     Completion::Skipped => StageStatus::Skipped,
                     Completion::Aborted => StageStatus::Aborted,
                     Completion::Failed(message) => StageStatus::Failed(message),
                 };
-                if let StepRef::Bootstrap(stage) = step {
-                    self.set(stage, status);
-                }
+                self.set(step, status);
             }
             ProgressEvent::ResultRow { row } => {
                 let result = self.result.get_or_insert_with(ResultData::default);
@@ -126,9 +61,9 @@ impl ProgressState {
                 result.elapsed = elapsed;
                 self.finished = true;
             }
-            ProgressEvent::DownloadStarted { command_lines } => {
+            ProgressEvent::DownloadStarted { command } => {
                 self.download = Some(DownloadDisplay {
-                    command_lines,
+                    command,
                     result: None,
                 });
             }
@@ -144,46 +79,5 @@ impl ProgressState {
         if let Some(entry) = self.stages.iter_mut().find(|(id, _)| *id == stage) {
             entry.1 = status;
         }
-    }
-
-    pub fn finish_success(&mut self, result: ResultData) {
-        self.result = Some(result);
-        self.error = None;
-        self.finished = true;
-    }
-
-    pub fn finish_error(&mut self, error: String, result: ResultData) {
-        self.error = Some(error);
-        self.result = Some(result);
-        self.finished = true;
-    }
-
-    /// 失敗時点でまだ開始されていない段階を未実行として確定する。
-    pub fn abort_pending(&mut self) {
-        for (_, status) in self.stages.iter_mut() {
-            if *status == StageStatus::Pending {
-                *status = StageStatus::Aborted;
-            }
-        }
-    }
-
-    pub fn resolved(&self) -> usize {
-        self.stages
-            .iter()
-            .filter(|(_, status)| matches!(status, StageStatus::Success | StageStatus::Skipped))
-            .count()
-    }
-
-    pub fn skipped(&self) -> usize {
-        self.stages
-            .iter()
-            .filter(|(_, status)| matches!(status, StageStatus::Skipped))
-            .count()
-    }
-
-    pub fn failed(&self) -> bool {
-        self.stages
-            .iter()
-            .any(|(_, status)| matches!(status, StageStatus::Failed(_)))
     }
 }

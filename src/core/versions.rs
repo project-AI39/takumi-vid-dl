@@ -38,16 +38,8 @@ pub struct VersionLine {
     pub text: String,
 }
 
-fn executable_suffix() -> &'static str {
-    if cfg!(windows) {
-        ".exe"
-    } else {
-        ""
-    }
-}
-
 pub fn tool_paths(runtime: &RuntimePaths, platform: Platform) -> Vec<(Tool, PathBuf)> {
-    let suffix = executable_suffix();
+    let suffix = RuntimePaths::exe_suffix();
     vec![
         (Tool::Node, runtime.node_dir.join(format!("node{suffix}"))),
         (

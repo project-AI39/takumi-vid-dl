@@ -9,9 +9,8 @@ use std::time::Instant;
 use anyhow::Result;
 use time::OffsetDateTime;
 
-use crate::core::progress::{
-    EventSink, Outcome, Phase, ProgressEvent, ResultData, ResultKey, ResultRow, Stage, StepRef,
-};
+use crate::core::model::Stage;
+use crate::core::progress::{EventSink, Outcome, ProgressEvent, ResultData, ResultKey, ResultRow};
 use crate::core::state::State;
 use crate::core::versions;
 use crate::infra::workspace::Workspace;
@@ -34,14 +33,12 @@ impl PhaseRunner for BootstrapRunner {
     type Step = Stage;
     type Context = BootstrapContext;
 
-    const PHASE: Phase = Phase::Bootstrap;
-
     fn steps() -> &'static [Stage] {
         &Stage::ALL
     }
 
-    fn step_ref(step: Stage) -> StepRef {
-        StepRef::Bootstrap(step)
+    fn stage(step: Stage) -> Stage {
+        step
     }
 
     fn run<'a>(
@@ -67,9 +64,6 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
     let plan = BootstrapPlan::compute(&state, now);
     let mut ctx = BootstrapContext::new(state, workspace, client, plan, now);
 
-    sink.emit(ProgressEvent::PhaseStarted {
-        phase: Phase::Bootstrap,
-    });
     let outcome = async {
         phase::run_phase(&mut ctx, runner, sink, |ctx| ResultData {
             rows: result_rows(ctx),
@@ -86,10 +80,6 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
         for row in result_rows(&ctx) {
             sink.emit(ProgressEvent::ResultRow { row });
         }
-        sink.emit(ProgressEvent::PhaseCompleted {
-            phase: Phase::Bootstrap,
-            elapsed: started.elapsed(),
-        });
         sink.emit(ProgressEvent::Finished {
             elapsed: started.elapsed(),
         });

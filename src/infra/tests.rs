@@ -361,7 +361,7 @@ mod process_tests {
 
     use super::*;
     use crate::core::output::LineSink;
-    use crate::infra::process::{emit_lines, split_lines, yt_dlp_path_env_from};
+    use crate::infra::process::{emit_lines, yt_dlp_path_env_from};
     use std::ffi::OsStr;
     use std::sync::Mutex;
 
@@ -381,19 +381,6 @@ mod process_tests {
         let dirs: Vec<PathBuf> = std::env::split_paths(&env).collect();
         assert_eq!(dirs.first(), Some(&runtime.ffmpeg_dir));
         assert!(dirs.iter().skip(1).any(|dir| dir == Path::new("one")));
-    }
-
-    #[test]
-    fn split_lines_handles_cr_lf_and_partial_tail() {
-        let mut pending = String::new();
-        assert_eq!(split_lines("a\rb\n", &mut pending), ["a", "b"]);
-        assert!(pending.is_empty());
-
-        let mut pending = String::new();
-        assert!(split_lines("par", &mut pending).is_empty());
-        assert_eq!(pending, "par");
-        assert_eq!(split_lines("\ntial\r\nend", &mut pending), ["par", "tial"]);
-        assert_eq!(pending, "end");
     }
 
     #[tokio::test]

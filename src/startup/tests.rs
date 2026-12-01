@@ -1,8 +1,7 @@
 use super::*;
 use crate::core::layout;
 use crate::core::progress::{
-    Completion, EventShape, EventSink, ProgressEvent, ProgressState, ResultKey, StageStatus,
-    StepRef,
+    Completion, EventSink, ProgressEvent, ProgressState, ResultKey, StageStatus,
 };
 use crate::core::state::{self, Component, State};
 use crate::core::versions::{Tool, VersionLine};
@@ -12,6 +11,22 @@ use crate::infra::workspace;
 use crate::phase::PhaseRunner;
 use std::cell::{Cell, RefCell};
 use tokio::sync::watch;
+
+fn resolved(state: &ProgressState) -> usize {
+    state
+        .stages
+        .iter()
+        .filter(|(_, status)| matches!(status, StageStatus::Success | StageStatus::Skipped))
+        .count()
+}
+
+fn skipped(state: &ProgressState) -> usize {
+    state
+        .stages
+        .iter()
+        .filter(|(_, status)| matches!(status, StageStatus::Skipped))
+        .count()
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum ScriptOutcome {
@@ -79,14 +94,12 @@ where
     type Step = Stage;
     type Context = BootstrapContext;
 
-    const PHASE: Phase = Phase::Bootstrap;
-
     fn steps() -> &'static [Stage] {
         &Stage::ALL
     }
 
-    fn step_ref(step: Stage) -> StepRef {
-        StepRef::Bootstrap(step)
+    fn stage(step: Stage) -> Stage {
+        step
     }
 
     async fn run<'a>(&'a self, step: Stage, ctx: &'a mut BootstrapContext) -> Result<Outcome> {
@@ -184,17 +197,17 @@ impl InjectedArtifacts {
             std::fs::create_dir_all(&this.stage_dir).unwrap();
             std::fs::write(&this.zip, b"zip").unwrap();
             std::fs::write(&this.ytdlp, b"exe").unwrap();
-            ctx.runtime_archive = Some(DownloadedFile {
+            ctx.artifacts.runtime_archive = Some(DownloadedFile {
                 path: this.zip.clone(),
                 name: "injected-runtime.zip".into(),
                 sha256: "00".into(),
             });
-            ctx.ytdlp_artifact = Some(DownloadedFile {
+            ctx.artifacts.ytdlp_artifact = Some(DownloadedFile {
                 path: this.ytdlp.clone(),
                 name: "injected-yt-dlp.exe".into(),
                 sha256: "00".into(),
             });
-            ctx.runtime_stage_dir = Some(this.stage_dir.clone());
+            ctx.artifacts.runtime_stage_dir = Some(this.stage_dir.clone());
         }
     }
 
@@ -227,46 +240,63 @@ fn failure_message(stage: Stage) -> String {
 }
 
 /// 入力スクリプトだけから期待イベント列を導く。production の状態機械を参照しない。
-fn expected_shapes(script: &[ScriptOutcome; 8]) -> Vec<EventShape> {
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum Shape {
+    StepStarted(Stage),
+    StepCompleted(Stage, Completion),
+    ResultRow(ResultKey),
+    Failed(String),
+    Finished,
+}
+
+fn normalize(event: &ProgressEvent) -> Shape {
+    match event {
+        ProgressEvent::StepStarted { step } => Shape::StepStarted(*step),
+        ProgressEvent::StepCompleted { step, completion } => {
+            Shape::StepCompleted(*step, completion.clone())
+        }
+        ProgressEvent::ResultRow { row } => Shape::ResultRow(row.key),
+        ProgressEvent::Failed { message } => Shape::Failed(message.clone()),
+        ProgressEvent::Finished { .. } => Shape::Finished,
+        ProgressEvent::DownloadStarted { .. } | ProgressEvent::DownloadFinished { .. } => {
+            unreachable!("bootstrap emits no download events")
+        }
+    }
+}
+
+fn expected_shapes(script: &[ScriptOutcome; 8]) -> Vec<Shape> {
     let first_fail = script
         .iter()
         .position(|outcome| *outcome == ScriptOutcome::Failed);
-    let mut shapes = vec![EventShape::PhaseStarted(Phase::Bootstrap)];
+    let mut shapes = Vec::new();
     let limit = first_fail.unwrap_or(8);
     for (index, outcome) in script.iter().take(limit).enumerate() {
         let stage = Stage::ALL[index];
-        shapes.push(EventShape::StepStarted(StepRef::Bootstrap(stage)));
+        shapes.push(Shape::StepStarted(stage));
         let completion = match outcome {
             ScriptOutcome::Done => Completion::Success,
             ScriptOutcome::Skipped => Completion::Skipped,
             ScriptOutcome::Failed => unreachable!(),
         };
-        shapes.push(EventShape::StepCompleted(
-            StepRef::Bootstrap(stage),
-            completion,
-        ));
+        shapes.push(Shape::StepCompleted(stage, completion));
     }
     match first_fail {
         Some(index) => {
             let stage = Stage::ALL[index];
             let message = failure_message(stage);
-            shapes.push(EventShape::StepStarted(StepRef::Bootstrap(stage)));
-            shapes.push(EventShape::StepCompleted(
-                StepRef::Bootstrap(stage),
+            shapes.push(Shape::StepStarted(stage));
+            shapes.push(Shape::StepCompleted(
+                stage,
                 Completion::Failed(message.clone()),
             ));
-            shapes.push(EventShape::Failed(Phase::Bootstrap, message));
+            shapes.push(Shape::Failed(message));
             for rest in Stage::ALL.iter().skip(index + 1) {
-                shapes.push(EventShape::StepCompleted(
-                    StepRef::Bootstrap(*rest),
-                    Completion::Aborted,
-                ));
+                shapes.push(Shape::StepCompleted(*rest, Completion::Aborted));
             }
-            shapes.push(EventShape::Finished);
+            shapes.push(Shape::Finished);
         }
         None => {
-            shapes.push(EventShape::PhaseCompleted(Phase::Bootstrap));
-            shapes.push(EventShape::Finished);
+            shapes.push(Shape::Finished);
         }
     }
     shapes
@@ -280,14 +310,14 @@ fn assert_laws(
     context: &str,
 ) {
     let expected = expected_shapes(script);
-    let non_rows = |shapes: &[EventShape]| -> Vec<EventShape> {
+    let non_rows = |shapes: &[Shape]| -> Vec<Shape> {
         shapes
             .iter()
-            .filter(|shape| !matches!(shape, EventShape::ResultRow(_)))
+            .filter(|shape| !matches!(shape, Shape::ResultRow(_)))
             .cloned()
             .collect()
     };
-    let actual: Vec<EventShape> = events.iter().map(ProgressEvent::shape).collect();
+    let actual: Vec<Shape> = events.iter().map(normalize).collect();
     assert_eq!(
         non_rows(&actual),
         non_rows(&expected),
@@ -322,7 +352,7 @@ fn assert_laws(
     let executed = first_fail.map_or(8, |index| index + 1);
     assert_eq!(calls, &Stage::ALL[..executed], "{context}: calls");
     assert_eq!(
-        state.skipped(),
+        skipped(state),
         script
             .iter()
             .take(executed)
@@ -432,7 +462,7 @@ async fn scripted_runner_runs_without_io() {
     .await;
     assert!(result.is_ok());
     assert_eq!(calls, Stage::ALL.to_vec());
-    assert_eq!(actual.resolved(), 8);
+    assert_eq!(resolved(&actual), 8);
     assert_eq!(
         std::fs::read_dir(&workspace.temp_root).unwrap().count(),
         0,
@@ -543,29 +573,29 @@ async fn stages_publish_running_then_terminal() {
         let starts = events
             .iter()
             .filter(
-                |event| matches!(event, ProgressEvent::StepStarted { step: StepRef::Bootstrap(s), .. } if *s == *stage),
+                |event| matches!(event, ProgressEvent::StepStarted { step: s, .. } if *s == *stage),
             )
             .count();
         let terminals = events
             .iter()
-            .filter(|event| matches!(event, ProgressEvent::StepCompleted { step: StepRef::Bootstrap(s), .. } if *s == *stage))
+            .filter(|event| matches!(event, ProgressEvent::StepCompleted { step: s, .. } if *s == *stage))
             .count();
         assert_eq!(starts, 1, "stage {index} started exactly once");
         assert_eq!(terminals, 1, "stage {index} terminal exactly once");
         let start = events
             .iter()
             .position(
-                |event| matches!(event, ProgressEvent::StepStarted { step: StepRef::Bootstrap(s), .. } if *s == *stage),
+                |event| matches!(event, ProgressEvent::StepStarted { step: s, .. } if *s == *stage),
             )
             .unwrap();
         let terminal = events
             .iter()
-            .position(|event| matches!(event, ProgressEvent::StepCompleted { step: StepRef::Bootstrap(s), .. } if *s == *stage))
+            .position(|event| matches!(event, ProgressEvent::StepCompleted { step: s, .. } if *s == *stage))
             .unwrap();
         assert!(start < terminal, "stage {index}: start precedes terminal");
     }
     assert!(!events.iter().any(
-        |event| matches!(event, ProgressEvent::StepStarted { step: StepRef::Bootstrap(stage), .. } if *stage == Stage::ALL[3])
+        |event| matches!(event, ProgressEvent::StepStarted { step: stage, .. } if *stage == Stage::ALL[3])
     ), "no stage starts after failure");
 }
 
@@ -663,7 +693,7 @@ async fn failure_finishes_state_with_partial_result() {
         .error
         .as_deref()
         .unwrap()
-        .contains("scripted failure at Version check"));
+        .contains("scripted failure at version"));
     assert!(state.result.as_ref().unwrap().rows.len() >= 2);
     assert!(matches!(
         state.stages.last().unwrap().1,
@@ -686,7 +716,7 @@ async fn failure_aborts_remaining_stages() {
             "stage {index} should be aborted"
         );
     }
-    assert_eq!(state.resolved(), 1);
+    assert_eq!(resolved(&state), 1);
 }
 
 #[tokio::test]
@@ -944,4 +974,79 @@ mod state_finalize_tests {
         assert_ne!(state.component(Component::Ytdlp).last_updated_at, before);
         assert_eq!(state.component(Component::Ytdlp).installed_version, "old");
     }
+}
+
+#[tokio::test]
+async fn missing_runtime_artifacts_fail_checksum_stage() {
+    let root = TestRoot::new("missing-runtime-checksum");
+    let workspace = root.workspace();
+    let state = State::default();
+    let now = time::OffsetDateTime::now_utc();
+    let plan = BootstrapPlan::compute(&state, now);
+    assert!(plan.runtime_needed);
+    let mut ctx =
+        BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
+    let plan = ctx.plan.clone();
+    let result = Stage::execute(Stage::RuntimeChecksum, &plan, &mut ctx, now).await;
+    assert!(result.is_err(), "missing manifest must fail");
+    assert!(result.unwrap_err().to_string().contains("missing"));
+    let _ = std::fs::remove_dir_all(&workspace.root);
+}
+
+#[tokio::test]
+async fn missing_runtime_artifacts_fail_extract_stage() {
+    let root = TestRoot::new("missing-runtime-extract");
+    let workspace = root.workspace();
+    let state = State::default();
+    let now = time::OffsetDateTime::now_utc();
+    let plan = BootstrapPlan::compute(&state, now);
+    assert!(plan.runtime_needed);
+    let mut ctx =
+        BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
+    ctx.artifacts.changed.insert(Component::Node);
+    let plan = ctx.plan.clone();
+    let result = Stage::execute(Stage::RuntimeExtract, &plan, &mut ctx, now).await;
+    assert!(result.is_err(), "missing manifest must fail");
+    assert!(result.unwrap_err().to_string().contains("missing"));
+    let _ = std::fs::remove_dir_all(&workspace.root);
+}
+
+#[tokio::test]
+async fn missing_runtime_artifacts_fail_install_stage() {
+    let root = TestRoot::new("missing-runtime-install");
+    let workspace = root.workspace();
+    let state = State::default();
+    let now = time::OffsetDateTime::now_utc();
+    let plan = BootstrapPlan::compute(&state, now);
+    assert!(plan.runtime_needed);
+    let mut ctx =
+        BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
+    ctx.artifacts.changed.insert(Component::Node);
+    let plan = ctx.plan.clone();
+    let result = Stage::execute(Stage::RuntimeInstall, &plan, &mut ctx, now).await;
+    assert!(result.is_err(), "missing stage dir must fail");
+    assert!(result.unwrap_err().to_string().contains("missing"));
+    let _ = std::fs::remove_dir_all(&workspace.root);
+}
+
+#[tokio::test]
+async fn missing_ytdlp_tag_fails_install_stage() {
+    let root = TestRoot::new("missing-ytdlp-tag");
+    let workspace = root.workspace();
+    let state = State::default();
+    let now = time::OffsetDateTime::now_utc();
+    let plan = BootstrapPlan::compute(&state, now);
+    assert!(plan.ytdlp_needed);
+    let mut ctx =
+        BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
+    ctx.artifacts.ytdlp_artifact = Some(crate::infra::http::DownloadedFile {
+        path: workspace.run_temp_root.join("yt-dlp.exe"),
+        name: "yt-dlp.exe".into(),
+        sha256: "00".into(),
+    });
+    let plan = ctx.plan.clone();
+    let result = Stage::execute(Stage::YtdlpInstall, &plan, &mut ctx, now).await;
+    assert!(result.is_err(), "missing tag must fail");
+    assert!(result.unwrap_err().to_string().contains("tag"));
+    let _ = std::fs::remove_dir_all(&workspace.root);
 }

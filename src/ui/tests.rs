@@ -3,6 +3,15 @@ use crate::core::progress::{ProgressEvent, ResultData, ResultKey};
 use crate::core::result::ResultRow;
 use std::time::Duration;
 
+fn apply_finished(state: &mut ProgressState, data: ResultData) {
+    for row in data.rows {
+        state.apply(ProgressEvent::ResultRow { row });
+    }
+    state.apply(ProgressEvent::Finished {
+        elapsed: data.elapsed,
+    });
+}
+
 fn completed_state() -> ProgressState {
     let mut state = ProgressState::default();
     for (index, (_, status)) in state.stages.iter_mut().enumerate() {
@@ -12,39 +21,42 @@ fn completed_state() -> ProgressState {
             StageStatus::Success
         };
     }
-    state.finish_success(ResultData {
-        rows: vec![
-            ResultRow {
-                key: ResultKey::Platform,
-                value: "windows-x64".into(),
-            },
-            ResultRow {
-                key: ResultKey::RuntimeDirectory,
-                value: "D:\\runtime".into(),
-            },
-            ResultRow {
-                key: ResultKey::YtdlpDirectory,
-                value: "D:\\runtime\\yt-dlp".into(),
-            },
-            ResultRow {
-                key: ResultKey::Node,
-                value: "v26.13.1".into(),
-            },
-            ResultRow {
-                key: ResultKey::Ffmpeg,
-                value: "ffmpeg version n9.0.2".into(),
-            },
-            ResultRow {
-                key: ResultKey::Ffprobe,
-                value: "ffprobe version n9.0.2".into(),
-            },
-            ResultRow {
-                key: ResultKey::Ytdlp,
-                value: "2026.11.24.232653".into(),
-            },
-        ],
-        elapsed: Duration::from_millis(1200),
-    });
+    apply_finished(
+        &mut state,
+        ResultData {
+            rows: vec![
+                ResultRow {
+                    key: ResultKey::Platform,
+                    value: "windows-x64".into(),
+                },
+                ResultRow {
+                    key: ResultKey::RuntimeDirectory,
+                    value: "D:\\runtime".into(),
+                },
+                ResultRow {
+                    key: ResultKey::YtdlpDirectory,
+                    value: "D:\\runtime\\yt-dlp".into(),
+                },
+                ResultRow {
+                    key: ResultKey::Node,
+                    value: "v26.13.1".into(),
+                },
+                ResultRow {
+                    key: ResultKey::Ffmpeg,
+                    value: "ffmpeg version n9.0.2".into(),
+                },
+                ResultRow {
+                    key: ResultKey::Ffprobe,
+                    value: "ffprobe version n9.0.2".into(),
+                },
+                ResultRow {
+                    key: ResultKey::Ytdlp,
+                    value: "2026.11.24.232653".into(),
+                },
+            ],
+            elapsed: Duration::from_millis(1200),
+        },
+    );
     state
 }
 
@@ -94,6 +106,95 @@ fn output_keeps_utf8_log_line_verbatim() {
 }
 
 #[tokio::test]
+async fn write_dashboard_matches_render_for_completed_state() {
+    let state = completed_state();
+
+    let rendered = {
+        let (tx, rx) = watch::channel(state.clone());
+        drop(tx);
+        let output = Output::new(Vec::new(), Vec::new());
+        let mut rx = rx;
+        output.render(&mut rx).await.unwrap();
+        let bytes = output.out.borrow().clone();
+        String::from_utf8(bytes).unwrap()
+    };
+
+    let dashboard = {
+        let output = Output::new(Vec::new(), Vec::new());
+        output
+            .write_dashboard(&state, "2026-12-01 01:52:00", "2026-12-01 01:52:01")
+            .unwrap();
+        let bytes = output.out.borrow().clone();
+        String::from_utf8(bytes).unwrap()
+    };
+
+    let normalize = |text: &str| -> String {
+        let mut out = String::with_capacity(text.len());
+        for line in text.lines() {
+            // タイムスタンプだけを正規化して、抽出前後で同一出力になることを確認する。
+            let normalized = if line.contains("started:") || line.contains("finished:") {
+                line.split_once(':')
+                    .map(|(head, _)| format!("{head}: <T>"))
+                    .unwrap_or_else(|| line.to_string())
+            } else {
+                line.to_string()
+            };
+            out.push_str(&normalized);
+            out.push('\n');
+        }
+        out
+    };
+
+    assert_eq!(normalize(&rendered), normalize(&dashboard));
+    assert!(dashboard.is_ascii());
+    assert!(dashboard.trim_end().ends_with(&"=".repeat(ASCII_WIDTH)));
+}
+
+#[test]
+fn write_dashboard_keeps_stderr_label_without_color() {
+    let mut state = completed_state();
+    state.apply(ProgressEvent::DownloadStarted {
+        command: "yt-dlp URL".into(),
+    });
+    state.apply(ProgressEvent::DownloadFinished {
+        label: "WARN (stderr 2 lines)".into(),
+    });
+
+    let output = Output::new(Vec::new(), Vec::new());
+    output
+        .write_dashboard(&state, "2026-12-01 01:52:00", "2026-12-01 01:52:01")
+        .unwrap();
+    let rendered = String::from_utf8(output.out.borrow().clone()).unwrap();
+
+    assert!(rendered.contains("WARN (stderr 2 lines)"));
+    assert!(!rendered.contains('\x1b'));
+    assert!(rendered.contains("--- [ COMMAND ] ---"));
+    assert!(rendered.contains("--- [ LOG ] ---"));
+    assert!(rendered.contains("--- [ RESULT ] ---"));
+}
+
+#[test]
+fn write_dashboard_orders_download_sections() {
+    let mut state = completed_state();
+    state.apply(ProgressEvent::DownloadStarted {
+        command: "yt-dlp URL".into(),
+    });
+    state.apply(ProgressEvent::DownloadFinished { label: "OK".into() });
+
+    let output = Output::new(Vec::new(), Vec::new());
+    output
+        .write_dashboard(&state, "2026-12-01 01:52:00", "2026-12-01 01:52:01")
+        .unwrap();
+    let rendered = String::from_utf8(output.out.borrow().clone()).unwrap();
+
+    let command = rendered.find("--- [ COMMAND ] ---").unwrap();
+    let log = rendered.find("--- [ LOG ] ---").unwrap();
+    let result = rendered.find("--- [ RESULT ] ---").unwrap();
+    assert!(command < log && log < result);
+    assert!(rendered.trim_end().ends_with(&"=".repeat(ASCII_WIDTH)));
+}
+
+#[tokio::test]
 async fn output_render_closes_when_channel_closes() {
     let (tx, rx) = watch::channel(ProgressState::default());
     drop(tx);
@@ -126,7 +227,12 @@ async fn output_render_uses_plain_stage_markers() {
         Stage::RuntimeDownload,
         StageStatus::Failed("network down".into()),
     );
-    state.finish_error("network down".into(), ResultData::default());
+    state.apply(ProgressEvent::Failed {
+        message: "network down".into(),
+    });
+    state.apply(ProgressEvent::Finished {
+        elapsed: Duration::ZERO,
+    });
     let (tx, rx) = watch::channel(state);
     drop(tx);
     let output = Output::new(Vec::new(), Vec::new());
@@ -143,7 +249,7 @@ async fn output_render_uses_plain_stage_markers() {
 async fn output_render_prints_banner_sections_and_result_in_order() {
     let mut state = completed_state();
     state.apply(ProgressEvent::DownloadStarted {
-        command_lines: vec!["yt-dlp URL".into()],
+        command: "yt-dlp URL".into(),
     });
     state.apply(ProgressEvent::DownloadFinished { label: "OK".into() });
     let (tx, rx) = watch::channel(state);

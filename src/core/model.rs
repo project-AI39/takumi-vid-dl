@@ -1,0 +1,67 @@
+/// core の下位モデル。Stage / StageStatus / Outcome は framework に依存しない。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Stage {
+    OsDetection,
+    RuntimeDownload,
+    RuntimeChecksum,
+    RuntimeExtract,
+    RuntimeInstall,
+    YtdlpDownload,
+    YtdlpInstall,
+    VersionCheck,
+}
+
+impl Stage {
+    pub const ALL: [Stage; 8] = [
+        Stage::OsDetection,
+        Stage::RuntimeDownload,
+        Stage::RuntimeChecksum,
+        Stage::RuntimeExtract,
+        Stage::RuntimeInstall,
+        Stage::YtdlpDownload,
+        Stage::YtdlpInstall,
+        Stage::VersionCheck,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Stage::OsDetection => "os",
+            Stage::RuntimeDownload => "runtime dl",
+            Stage::RuntimeChecksum => "checksum",
+            Stage::RuntimeExtract => "extract",
+            Stage::RuntimeInstall => "install",
+            Stage::YtdlpDownload => "yt-dlp dl",
+            Stage::YtdlpInstall => "yt-dlp install",
+            Stage::VersionCheck => "version",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Stage::OsDetection => "detecting host platform",
+            Stage::RuntimeDownload => "downloading runtime archive",
+            Stage::RuntimeChecksum => "verifying runtime checksum",
+            Stage::RuntimeExtract => "extracting runtime archive",
+            Stage::RuntimeInstall => "installing runtime files",
+            Stage::YtdlpDownload => "downloading yt-dlp",
+            Stage::YtdlpInstall => "installing yt-dlp",
+            Stage::VersionCheck => "checking tool & runtime versions",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum StageStatus {
+    Pending,
+    Running,
+    Success,
+    Skipped,
+    Aborted,
+    Failed(String),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Outcome {
+    Done,
+    Skipped,
+}
