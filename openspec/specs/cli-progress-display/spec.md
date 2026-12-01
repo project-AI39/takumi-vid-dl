@@ -8,16 +8,16 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: コンパクトな進捗画面
 
-引数を付けて起動した場合、システムは TTY の有無にかかわらず追記行のみの表示を行わなければならない（SHALL）。表示は ASCII 文字で構成し、`+--- [ NAME ] ---...` 形式のセクション見出し、`CHK` / `ENV` / `CMD` / `LOG` / `RES` のタグ付き行、Runtime の値、ダウンロード結果をこの順に出力しなければならない（SHALL）。全画面描画、raw mode、alternate screen、`Terminal::clear()`、全画面クリア、ANSI エスケープ、カーソル移動、罫線文字、特殊グリフ、スピナーは使ってはならない（SHALL NOT）。bootstrap のバイト進捗とパーセントは表示してはならない（SHALL NOT）。ダウンロード行のパーセントは yt-dlp の出力として表示してよい（SHALL）。引数なしで stdout が端末の場合はこの表示を行わず、`tui-wizard` のフル画面 UI を使用しなければならない（SHALL）。
+引数の有無と TTY の有無にかかわらず、システムは追記行のみの表示を行わなければならない（SHALL）。表示は ASCII 文字で構成し、`--- [ NAME ] ---...` 形式のセクション見出し、`CHK` / `ENV` / `CMD` / `LOG` / `RES` のタグ付き行、Runtime の値、ダウンロード結果をこの順に出力しなければならない（SHALL）。全画面描画、raw mode、alternate screen、`Terminal::clear()`、全画面クリア、ANSI エスケープ、カーソル移動、罫線文字、特殊グリフ、スピナー、フル画面 UI への切替は使ってはならない（SHALL NOT）。bootstrap のバイト進捗とパーセントは表示してはならない（SHALL NOT）。ダウンロード行のパーセントは yt-dlp の出力として表示してよい（SHALL）。
 
 #### Scenario: 起動直後の表示
 
-- **WHEN** 引数を付けて CLI を起動する
+- **WHEN** CLI を起動する
 - **THEN** 実行開始行は残ったまま、その下にバナーと `PREFLIGHT` セクションが順に追記される
 
 #### Scenario: バナー
 
-- **WHEN** 引数を付けて CLI を起動する
+- **WHEN** CLI を起動する
 - **THEN** バナーにブランド名・バージョン・モード・起動時刻が表示される
 
 #### Scenario: 取得中の表示
@@ -33,7 +33,7 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: フル画面 UI への切り替え
 
 - **WHEN** 引数なしで stdout が端末の状態で起動する
-- **THEN** この追記行表示は行われず、フル画面 UI が表示される
+- **THEN** フル画面 UI へ切り替わらず、引数あり時と同じ ASCII 追記行が出力される
 
 ### Requirement: 取得中の継続的な更新
 
@@ -76,27 +76,27 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: 状態と結果の表示
 
-システムは各段階について、未着手・実行中・成功・失敗・スキップを段階行で区別して表示しなければならない（SHALL）。失敗時は段階名と理由を同じ行に表示する。`Runtime` 行は platform、runtime directory、Node.js、FFmpeg、ffprobe、yt-dlp の値をラベル付きで表示しなければならない（SHALL）。FFmpeg / ffprobe の値は ` Copyright` 以降を省いて表示しなければならない（SHALL）。最終行は成功時に `READY`、失敗時に `FAILED` を表示し、段階数・スキップ数・経過時間を表示しなければならない（SHALL）。完了段階数は段階集合から算出しなければならない（SHALL）。失敗時に未実行の段階は `wait` ではなく未実行として表示し、完了段階数に算入してはならない（SHALL NOT）。失敗時も `Runtime` には取得済みの値を表示しなければならない（SHALL）。値に含まれる非 ASCII 文字は変更してはならない（SHALL NOT）。
+システムは各段階について成功と失敗の確定行を `CHK` タグ付きで表示し、未着手・実行中・スキップ・未実行の段階は行を出さなければならない（SHALL）。失敗時は段階名と理由を次の行に表示する。`Runtime` 行は platform、runtime dir、yt-dlp dir、Node.js、FFmpeg、ffprobe、yt-dlp の値をラベル付きで表示しなければならない（SHALL）。FFmpeg / ffprobe の値は ` Copyright` 以降を省いて表示しなければならない（SHALL）。最終行は `RES` 行の status に成功時 `OK`、非ゼロ終了時 `ERROR`、警告のみ時 `WARN`、bootstrap 失敗時 `FAILED` を表示し、finished 時刻を表示しなければならない（SHALL）。完了段階数・スキップ数・経過時間は表示してはならない（SHALL NOT）。値に含まれる非 ASCII 文字は変更してはならない（SHALL NOT）。
 
 #### Scenario: yt-dlp 取得の失敗
 
 - **WHEN** yt-dlp の取得が失敗する
-- **THEN** yt-dlp 段階の行が失敗マーカーと理由を含み、最終行が `FAILED` になる
+- **THEN** yt-dlp 段階の行が `[ ERROR ]` マーカーと理由の次の行を含み、最終行の status が `FAILED` になる
 
 #### Scenario: スキップされた段階
 
 - **WHEN** runtime と yt-dlp が最新のためダウンロード段階が実行されない
-- **THEN** それらの段階がスキップとして表示され、完了段階数に算入される
+- **THEN** それらの段階は `CHK` 行を出さず、後続の段階が続行される
 
 #### Scenario: 完了段階数の整合
 
-- **WHEN** 全段階が完了する
-- **THEN** 最終行の分母が段階集合の件数と一致する
+- **WHEN** bootstrap の全段階が成功する
+- **THEN** 成功した段階の `CHK` 行が段階集合で定義された順序どおりに1行ずつ出力される
 
 #### Scenario: 失敗時の未実行段階
 
 - **WHEN** 途中の段階が失敗して後続の段階が実行されない
-- **THEN** 後続の段階は未実行として扱われ、完了段階数に加算されない
+- **THEN** 後続の段階は `CHK` 行を出さず、失敗した段階より前の行だけが残る
 
 #### Scenario: 失敗時の部分 Result
 
@@ -106,16 +106,16 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: 最終行の出力
 
 - **WHEN** bootstrap とバージョン確認が成功する
-- **THEN** 各値の `Runtime` 行に続いて `READY` の最終行が出力される
+- **THEN** `Runtime` 行に続いて `RES  | status         : OK     finished: <時刻>` が出力される
 
 ### Requirement: 終了時の端末復元
 
-引数を付けて起動した場合の ASCII 追記行表示では、システムは起動処理中に端末モードを変更してはならない（SHALL NOT）。完了時は最終状態を確認し、スピナーを出さずに最終行を追記しなければならない（SHALL）。エラーが発生した場合も完了状態を公開し、UI を終了させなければならない（SHALL）。失敗時は fail-fast を維持し、後続段階を実行せずに一時成果物を削除しなければならない（SHALL）。最後の出力を改行で終らせ、シェルプロンプトが出力と連結してはならない（SHALL NOT）。実行開始行とシェルプロンプトを消去または上書きしてはならない（SHALL NOT）。引数なし TTY のフル画面 UI では alternate screen と raw mode を使用し、終了時に端末状態を復元しなければならない（SHALL）。
+引数を付けて起動した場合の ASCII 追記行表示では、システムは起動処理中に端末モードを変更してはならない（SHALL NOT）。引数なし TTY でも同様に端末モードを変更せず、同じ追記行を出力しなければならない（SHALL）。完了時は最終状態を確認し、スピナーを出さずに最終行を追記しなければならない（SHALL）。エラーが発生した場合も完了状態を公開し、描画ループを終了させなければならない（SHALL）。失敗時は fail-fast を維持し、後続段階を実行せずに一時成果物を削除しなければならない（SHALL）。最後の出力を改行で終らせ、シェルプロンプトが出力と連結してはならない（SHALL NOT）。実行開始行とシェルプロンプトを消去または上書きしてはならない（SHALL NOT）。
 
 #### Scenario: 完了状態の公開
 
 - **WHEN** bootstrap 処理が成功または失敗で終える
-- **THEN** 結果またはエラー理由と `finished` が同じ状態更新で公開される
+- **THEN** 結果またはエラー理由と完了状態が同じ状態更新で公開される
 
 #### Scenario: 正常終了後
 
@@ -125,7 +125,7 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 #### Scenario: エラー終了後
 
 - **WHEN** bootstrap の途中で回復不能なエラーが起きる
-- **THEN** 失敗内容が出力され、UI が終了してプロンプトに戻る
+- **THEN** 失敗内容が出力され、描画ループが終了してプロンプトに戻る
 
 #### Scenario: 失敗時のクリーンアップ
 
@@ -149,8 +149,8 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 #### Scenario: フル画面 UI 後の端末復元
 
-- **WHEN** 引数なし TTY のフル画面 UI が終了する
-- **THEN** alternate screen と raw mode が解除され、シェルプロンプトがそのまま表示される
+- **WHEN** 引数なしで stdout が端末の状態で完了する
+- **THEN** alternate screen と raw mode は使われず、シェルプロンプトがそのまま表示される
 
 ### Requirement: 段階状態の単一情報源
 
@@ -211,17 +211,17 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: 完了状態での UI 終了
 
-システムは共有状態が完了を示すとき、描画ループを継続せずに終了しなければならない（SHALL）。完了状態は成功・失敗のどちらでも公開されなければならない（SHALL）。
+システムは共有状態が完了を示すとき、描画ループを継続せずに終了しなければならない（SHALL）。完了状態は成功・失敗のどちらでも公開されなければならない（SHALL）。最終行と 80 文字の `=` フッターを追記した後に描画ループを終了しなければならない（SHALL）。
 
 #### Scenario: 成功時の UI 終了
 
 - **WHEN** bootstrap が成功して完了状態が公開される
-- **THEN** 最終パネルを描画した後に描画ループが終了する
+- **THEN** バナー・段階行・`Runtime` 行・`RESULT` 行・フッターを出力した後に描画ループが終了する
 
 #### Scenario: 失敗時の UI 終了
 
 - **WHEN** bootstrap が失敗して完了状態が公開される
-- **THEN** 失敗を含む最終パネルを描画した後に描画ループが終了する
+- **THEN** 失敗理由を含む `RESULT` 行とフッターを出力した後に描画ループが終了する
 
 ### Requirement: 結果行のバージョン保持
 
@@ -234,12 +234,12 @@ CLI の起動処理を、フルスクリーンではない小さな端末画面�
 
 ### Requirement: ダウンロード表示セクションの追加
 
-システムは bootstrap の最終行に続けて、`COMMAND` / `LOG` / `RESULT` の順で ASCII 追記行を出力しなければならない（SHALL）。`LOG` は yt-dlp の行を解析せず到着順にすべて出力し、`LOG  | ` prefix を付けて字下げしなければならない（SHALL）。`RESULT` は `RES` 行で status と finished 時刻を表示しなければならない（SHALL）。再描画、端末モード変更、全画面描画、alternate screen、`Terminal::clear()` は禁止し（SHALL NOT）、bootstrap の段階行・Runtime 行は変更しない（SHALL NOT）。yt-dlp の出力行は UTF-8 のまま変更してはならない（SHALL NOT）。
+システムは `Runtime` セクションの後に、`COMMAND` / `LOG` / `RESULT` の順で ASCII 追記行を出力しなければならない（SHALL）。`LOG` は yt-dlp の行を解析せず到着順にすべて出力し、`LOG  | output` のタグ付き行として字下げしなければならない（SHALL）。`RESULT` は `RES` 行で status と finished 時刻を表示しなければならない（SHALL）。再描画、端末モード変更、全画面描画、alternate screen、`Terminal::clear()` は禁止し（SHALL NOT）、bootstrap の段階行・`Runtime` 行は変更しない（SHALL NOT）。yt-dlp の出力行は UTF-8 のまま変更してはならない（SHALL NOT）。
 
 #### Scenario: Summary の後ろへの追加
 
 - **WHEN** bootstrap が成功してダウンロードが始まる
-- **THEN** RESULT 行の直後に `-- yt-dlp --` 見出しとコマンド行、続いてログ行と状態行が出力される
+- **THEN** `--- [ RUNTIME ] ---` の後に `--- [ COMMAND ] ---` とコマンド行、`--- [ LOG ] ---`、最後に `--- [ RESULT ] ---` が出力される
 
 #### Scenario: 行の到着ごとの書き足し
 
@@ -292,27 +292,27 @@ yt-dlp から届く行は、ANSI エスケープと bare CR を落とす以外�
 
 ### Requirement: ASCII の表示とレイアウト
 
-アプリ側が生成する出力行は ASCII 文字だけで構成しなければならない（SHALL）。セクション見出しは `+--- [ NAME ] ` と `-` の反復で 80 文字に揃えなければならない（SHALL）。`CHK` / `ENV` / `CMD` / `LOG` / `RES` のタグと `|` で列を揃えなければならない（SHALL）。Runtime 行はドットリーダーでラベルと値を整列させなければならない（SHALL）。`[ OK ]` / `[ ERROR ]` は右揃えで揃えなければならない（SHALL）。ANSI エスケープ、カーソル移動、罫線文字、特殊グリフ、スピナーは使ってはならない（SHALL NOT）。
+アプリ側が生成する出力行は ASCII 文字だけで構成しなければならない（SHALL）。セクション見出しは `--- [ NAME ] ` と `-` の反復で 80 文字に揃えなければならない（SHALL）。`CHK` / `ENV` / `CMD` / `LOG` / `RES` のタグと `|` で列を揃えなければならない（SHALL）。`[ OK ]` / `[ ERROR ]` の確定マーカーを段階行の末尾に表示しなければならない（SHALL）。ANSI エスケープ、カーソル移動、罫線文字、特殊グリフ、スピナー、ドットリーダーは使ってはならない（SHALL NOT）。
 
 #### Scenario: ASCII のみの行
 
-- **WHEN** 引数を付けて CLI を起動する
+- **WHEN** CLI を起動する
 - **THEN** アプリ側が出力する行には ASCII 以外の文字と ANSI エスケープが含まれない
 
 #### Scenario: ASCII の枠と見出し
 
-- **WHEN** 引数を付けて CLI を起動する
-- **THEN** `+--- [ PREFLIGHT ] ---...` 形式の見出しと `CHK` / `ENV` / `CMD` / `LOG` / `RES` のタグ付き行が出力される
+- **WHEN** CLI を起動する
+- **THEN** `--- [ PREFLIGHT ] ---...` 形式の見出しと `CHK` / `ENV` / `CMD` / `LOG` / `RES` のタグ付き行が出力される
 
 #### Scenario: 整列とメーター
 
 - **WHEN** bootstrap が完了する
-- **THEN** Runtime 行がドットリーダーで整列し、RESULT 行に `[ OK ]` / `[ ERROR ]` が右揃えで表示される
+- **THEN** `Runtime` 行と段階行が `|` で整列し、段階行の末尾に `[ OK ]` / `[ ERROR ]` が表示される
 
 #### Scenario: 結果ラベル
 
 - **WHEN** yt-dlp が警告のみで成功する、または非ゼロで終了する
-- **THEN** RESULT 行に `OK` / `WARN` / `ERROR` の ASCII ラベルが表示される
+- **THEN** `RESULT` 行に `OK` / `WARN` / `ERROR` の ASCII ラベルが表示される
 
 ### Requirement: ダッシュボードのバナーとフッター
 
