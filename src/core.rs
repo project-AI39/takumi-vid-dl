@@ -1,4 +1,5 @@
 pub mod events;
+pub mod help;
 pub mod layout;
 pub mod model;
 pub mod output;

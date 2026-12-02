@@ -41,6 +41,36 @@ fn greet(name: &str) -> String {
 }
 
 #[tauri::command]
+async fn fetch_ytdlp_help() -> Result<Vec<takumi_vid_dl::core::help::OptionEntry>, String> {
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let root = executable.parent().ok_or("no parent")?.to_path_buf();
+    let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
+    let workspace = takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
+    let path = workspace.paths.ytdlp_exe(workspace.platform);
+    let text = takumi_vid_dl::core::help::fetch_help(&path).map_err(|e| e.to_string())?;
+    Ok(takumi_vid_dl::core::help::parse_help(&text))
+}
+
+#[tauri::command]
+async fn load_templates() -> Result<Vec<String>, String> {
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let root = executable.parent().ok_or("no parent")?.to_path_buf();
+    let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
+    let workspace = takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
+    let path = workspace.app_root.join("templates.txt");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    Ok(lines)
+}
+
+#[tauri::command]
 async fn bootstrap() -> Result<(), String> {
     let app = APP_HANDLE.get().cloned().ok_or("app handle not set")?;
     let sink = TauriEventSink { app: app.clone() };
@@ -79,7 +109,7 @@ async fn run_ytdlp(argv: Vec<String>) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![greet, bootstrap, run_ytdlp])
+        .invoke_handler(tauri::generate_handler![greet, bootstrap, run_ytdlp, fetch_ytdlp_help, load_templates])
         .setup(|app| {
             let _ = APP_HANDLE.set(app.handle().clone());
             if cfg!(debug_assertions) {
