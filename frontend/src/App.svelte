@@ -2,9 +2,10 @@
   import Bootstrap from './Bootstrap.svelte'
   import Options from './Options.svelte'
   import Run from './Run.svelte'
+  import Execution from './Execution.svelte'
   import { onMount } from 'svelte'
 
-  let screen = $state<'bootstrap' | 'options' | 'run'>('bootstrap')
+  let screen = $state<'bootstrap' | 'options' | 'run' | 'execution'>('bootstrap')
   let optionsCommand = $state('')
 
   onMount(() => {
@@ -20,6 +21,8 @@
   <Bootstrap />
 {:else if screen === 'options'}
   <Options onnext={(cmd: string) => { optionsCommand = cmd; screen = 'run' }} />
+{:else if screen === 'run'}
+  <Run optionsCommand={optionsCommand} onBack={() => (screen = 'options')} onrun={() => (screen = 'execution')} />
 {:else}
-  <Run optionsCommand={optionsCommand} onBack={() => (screen = 'options')} />
+  <Execution onBack={() => (screen = 'run')} />
 {/if}

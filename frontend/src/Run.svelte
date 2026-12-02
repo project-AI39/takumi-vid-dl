@@ -6,9 +6,10 @@
   interface Props {
     optionsCommand: string
     onBack: () => void
+    onrun?: () => void
   }
 
-  let { optionsCommand, onBack }: Props = $props()
+  let { optionsCommand, onBack, onrun }: Props = $props()
 
   let outputFolder = $state('')
   let urls = $state('')
@@ -67,6 +68,6 @@
   <!-- ナビゲーション -->
   <div class="flex justify-between items-center">
     <Button variant="secondary" onclick={onBack}>←</Button>
-    <Button>▶ Run</Button>
+    <Button onclick={() => { if (onrun) onrun() }}>▶ Run</Button>
   </div>
 </main>
