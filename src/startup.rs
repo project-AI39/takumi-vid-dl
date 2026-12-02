@@ -116,10 +116,7 @@ fn result_rows(ctx: &BootstrapContext) -> Vec<ResultRow> {
                     .map_or(version.text.clone(), |(before, _)| before.to_string()),
                 _ => version.text.clone(),
             };
-            rows.push(ResultRow {
-                key,
-                value,
-            });
+            rows.push(ResultRow { key, value });
         }
     }
     rows
