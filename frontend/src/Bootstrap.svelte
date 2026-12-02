@@ -50,9 +50,7 @@
 
     if (isTauri) {
       try {
-        // bootstrap を実行
-        await invoke('bootstrap')
-
+        // 先に listener を登録してから bootstrap を実行
         unlisten = await listen<ProgressEvent>('progress', (e) => {
           const ev = e.payload
           if (ev.StepStarted) {
@@ -82,6 +80,9 @@
             window.dispatchEvent(new CustomEvent('bootstrap-done'))
           }, 1500)
         })
+
+        // listener 登録後に bootstrap を実行
+        await invoke('bootstrap')
       } catch (e) {
         console.error('listen failed', e)
         error = String(e)
