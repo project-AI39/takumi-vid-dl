@@ -23,3 +23,4 @@ log = "0.4"
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-log = "2"
 takumi-vid-dl = { path = ".." }
+tokio = { version = "1", features = ["full"] }

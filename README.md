@@ -130,3 +130,25 @@ cargo build
 cargo test
 openspec validate --all --strict
 ```
+
+
+## GUI (Tauri)
+
+引数なしで 	akumi-vid-dl-gui を起動すると Tauri 2 + Svelte 5 の GUI が開きます。
+引数を付けて起動すると CLI モード (ASCII 追記行) で動作します。
+
+### ビルド
+
+`	ext
+cargo build --bin takumi-vid-dl
+npm run tauri:build
+npm run build
+`	ext
+
+### 開発
+
+`	ext
+npm run dev
+npm run tauri:dev
+npm run cli:run -- --version
+`	ext

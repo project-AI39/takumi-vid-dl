@@ -1,0 +1,13 @@
+{
+  "name": "takumi-vid-dl",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "tauri:dev": "npx tauri dev",
+    "tauri:build": "npx tauri build",
+    "cli:build": "cargo build --bin takumi-vid-dl",
+    "cli:run": "cargo run --bin takumi-vid-dl --"
+  }
+}
