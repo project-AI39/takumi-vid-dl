@@ -32,7 +32,7 @@
   )
 </script>
 
-<main class="min-h-screen flex flex-col gap-4 p-4 sm:p-6 bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100">
+<main class="min-h-screen flex flex-col gap-3 sm:gap-4 p-3 sm:p-4 md:p-6 bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100">
   <h1 class="text-2xl font-bold">Run</h1>
 
   <!-- 出力フォルダ -->

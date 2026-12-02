@@ -92,7 +92,7 @@
   }
 </script>
 
-<main class="min-h-screen flex flex-col gap-3 sm:gap-4 p-4 sm:p-6 bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100">
+<main class="min-h-screen flex flex-col gap-3 sm:gap-4 p-3 sm:p-4 md:p-6 bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100">
   <div class="flex flex-col gap-2 flex-1 min-h-0">
     <div class="flex justify-between items-center">
       <span class="font-bold text-sm sm:text-base">コマンド</span>
@@ -140,7 +140,7 @@
       onclick={() => (overlayOpen = false)}
     >
       <div
-        class="flex flex-col w-full max-w-3xl h-[60vh] sm:h-[70vh] rounded-lg overflow-hidden shadow-2xl"
+        class="flex flex-col w-full max-w-[min(90vw,800px)] h-[min(80vh,600px)] rounded-lg overflow-hidden shadow-2xl"
         onclick={(e) => e.stopPropagation()}
       >
         {#if showList}
