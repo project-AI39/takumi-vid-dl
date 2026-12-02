@@ -7,6 +7,7 @@
 
   let screen = $state<'bootstrap' | 'options' | 'run' | 'execution'>('bootstrap')
   let optionsCommand = $state('')
+  let runArgv = $state<string[]>([])
 
   onMount(() => {
     const handler = () => {
@@ -22,7 +23,7 @@
 {:else if screen === 'options'}
   <Options onnext={(cmd: string) => { optionsCommand = cmd; screen = 'run' }} />
 {:else if screen === 'run'}
-  <Run optionsCommand={optionsCommand} onBack={() => (screen = 'options')} onrun={() => (screen = 'execution')} />
+  <Run optionsCommand={optionsCommand} onBack={() => (screen = 'options')} onrun={(argv: string[]) => { runArgv = argv; screen = 'execution' }} />
 {:else}
-  <Execution argv={optionsCommand.split(/\s+/).filter(Boolean)} onBack={() => (screen = 'run')} />
+  <Execution argv={runArgv} onBack={() => (screen = 'run')} />
 {/if}

@@ -130,32 +130,46 @@ yt-dlp が `WARNING` だけを出して exit 0 の場合、CLI の終了コー�
 
 ```text
 cargo fmt --check
-cargo build
-cargo test
+cargo build --workspace
+cargo test --workspace
 openspec validate --all --strict
+```
+
+単一バイナリ `takumi-vid-dl-gui` (GUI/CLI 両モード) が `target/debug/` に出ます。
+root `Cargo.toml` はビルド成果物を出さない virtual manifest です
+(Rust コア: `crates/takumi-vid-dl`、Tauri バックエンド: `src-tauri`)。
+
+frontend の型・a11y 検証:
+
+```text
+npm --prefix frontend run build
+npx --prefix frontend svelte-check --tsconfig ./tsconfig.app.json
 ```
 
 
 ## GUI (Tauri)
 
-引数なしで 	akumi-vid-dl-gui を起動すると Tauri 2 + Svelte 5 の GUI が開きます。
+引数なしで `takumi-vid-dl-gui` を起動すると Tauri 2 + Svelte 5 の GUI が開きます。
 引数を付けて起動すると CLI モード (ASCII 追記行) で動作します。
+
+Tauri の hook (`beforeDevCommand`/`beforeBuildCommand`) は repo root から
+実行される前提で `npm --prefix frontend ...` に統一しています。
+`frontendDist` (`../frontend/dist`) のみ `src-tauri/` 基準の相対パスです。
 
 ### ビルド
 
-`	ext
-cargo build --bin takumi-vid-dl
+```text
+cargo build --manifest-path src-tauri/Cargo.toml
 npm run tauri:build
 npm run build
-`	ext
+```
 
 ### 開発
 
-`	ext
+```text
 npm run dev
 npm run tauri:dev
-npm run cli:run -- --version
-`	ext
+```
 
 
 ## ビルドモード
@@ -166,25 +180,12 @@ npm run cli:run -- --version
 | デバッグビルド | `npm run build:debug` | cargo build + npm build (debug) |
 | リリースビルド | `npm run build:release` | cargo tauri build (release) |
 
-### 開発
-
-``text
-npm run dev
-``text
-
-### ビルド
-
-``text
-npm run build:debug
-npm run build:release
-``text
-
 ### 実行
 
-``text
+```text
 # GUI モード (引数なし)
-./src-tauri/target/debug/takumi-vid-dl-gui.exe
+./target/debug/takumi-vid-dl-gui.exe
 
 # CLI モード (引数あり)
-./src-tauri/target/debug/takumi-vid-dl-gui.exe --version
-``text
+./target/debug/takumi-vid-dl-gui.exe --version
+```

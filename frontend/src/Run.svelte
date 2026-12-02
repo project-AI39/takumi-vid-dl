@@ -6,7 +6,7 @@
   interface Props {
     optionsCommand: string
     onBack: () => void
-    onrun?: () => void
+    onrun?: (argv: string[]) => void
   }
 
   let { optionsCommand, onBack, onrun }: Props = $props()
@@ -14,6 +14,21 @@
   let outputFolder = $state('')
   let urls = $state('')
   let navMsg = $state('')
+
+  /// 表示用プレビューとは別に、実行用 argv 配列を組み立てる。
+  /// フォルダや URL は 1 トークンとして保持し、再分割しない。
+  function buildArgv(): string[] {
+    const optionsTokens = optionsCommand.split(/\s+/).filter(Boolean)
+    const urlLines = urls
+      .split(/\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    return [
+      ...optionsTokens,
+      ...(outputFolder ? ['--output-dir', outputFolder] : []),
+      ...urlLines,
+    ]
+  }
 
   async function selectFolder() {
     try {
@@ -70,6 +85,6 @@
   <!-- ナビゲーション -->
   <div class="flex justify-between items-center">
     <Button variant="secondary" onclick={onBack}>←</Button>
-    <Button onclick={() => { if (onrun) onrun() }}>▶ Run</Button>
+    <Button onclick={() => { if (onrun) onrun(buildArgv()) }}>▶ Run</Button>
   </div>
 </main>

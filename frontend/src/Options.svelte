@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { Button } from '$lib/components/ui/button'
   import { invoke } from '@tauri-apps/api/core'
-  import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
 
   interface Props {
@@ -21,54 +19,31 @@
   let command = $state('')
   let options = $state<OptionEntry[]>([])
   let templates = $state<string[]>([])
-  // ブラウザ (Tauri なし) では bootstrap をスキップして true にする
-  const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  // App は bootstrap-done 後にのみ Options をマウントするため、初期値は true。
+  // bootstrap 失敗時は Bootstrap 画面が遷移しないのでここには来ない。
+  // ボタンの disabled={!bootstrapDone} 結合は仕様のゲート契約として残す。
   let bootstrapDone = $state(true)
-  let navMsg = $state('')
 
   // overlay state
   let overlayOpen = $state(false)
   let showList = $state(true)
 
-  // virtual scroll state for templates
-  const ITEM_HEIGHT = 54
-  let vScrollTop = $state(0)
-  let vViewHeight = $state(150)
-  let vViewport: HTMLElement | undefined = $state()
-
-  const totalItems = $derived(templates.length || 1000)
-  const startIndex = $derived(Math.max(0, Math.floor(vScrollTop / ITEM_HEIGHT) - 2))
-  const endIndex = $derived(Math.min(totalItems - 1, Math.ceil((vScrollTop + vViewHeight) / ITEM_HEIGHT) + 2))
-  const visibleTemplates = $derived(
-    Array.from({ length: Math.max(0, endIndex - startIndex + 1) }, (_, i) => startIndex + i)
-  )
-
-  $effect(() => {
-    if (vViewport) {
-      vViewHeight = vViewport.clientHeight || 150
-    }
+  onMount(() => {
+    ;(async () => {
+      try {
+        options = await invoke<OptionEntry[]>('fetch_ytdlp_help')
+      } catch (e) {
+        console.error('fetch_ytdlp_help failed', e)
+      }
+      try {
+        templates = await invoke<string[]>('load_templates')
+      } catch (e) {
+        console.error('load_templates failed', e)
+      }
+    })()
   })
 
-  onMount(async () => {
-    try {
-      await listen('progress', () => {})
-    } catch (e) {
-      console.error('listen progress failed', e)
-    }
-    try {
-      options = await invoke<OptionEntry[]>('fetch_ytdlp_help')
-    } catch (e) {
-      console.error('fetch_ytdlp_help failed', e)
-    }
-    try {
-      templates = await invoke<string[]>('load_templates')
-    } catch (e) {
-      console.error('load_templates failed', e)
-    }
-    return () => {}
-  })
-
-  function closeAndInsert(text: string) {
+  function insertTemplate(text: string) {
     if (!text.trim()) return
     command = command + (command ? '\n' : '') + text
     overlayOpen = false
@@ -119,20 +94,17 @@
         class="w-10 h-8 sm:w-12 sm:h-9 rounded bg-slate-400 text-white font-bold flex items-center justify-center hover:bg-slate-500 disabled:opacity-50 text-sm sm:text-base"
         title="戻る"
         disabled={!bootstrapDone}
-        onclick={() => (navMsg = 'back')}
+        onclick={() => window.history.back()}
       >←</button>
       <button
         class="w-10 h-8 sm:w-12 sm:h-9 rounded bg-blue-600 text-white font-bold flex items-center justify-center hover:bg-blue-700 disabled:opacity-50 text-sm sm:text-base"
         title="次に進む"
         onclick={() => {
           if (!bootstrapDone && !confirm('bootstrap が未完了です。続行しますか?')) return
-          if (onnext) onnext(command); else navMsg = 'next'
+          if (onnext) onnext(command)
         }}
       >→</button>
     </div>
-    {#if navMsg}
-      <p class="text-xs text-slate-500 dark:text-slate-400">nav: {navMsg}</p>
-    {/if}
   </div>
 
   <!-- overlay -->
@@ -171,28 +143,21 @@
           </div>
         {:else}
           <div class="flex flex-col flex-1 min-h-0 p-2 sm:p-3 bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-100">
-            <div class="font-bold mb-1 text-sm sm:text-base">myテンプレート ({templates.length || 1000}件 仮想スクロール)</div>
-            <div
-              class="flex-1 overflow-y-auto mt-1.5 bg-white/50 dark:bg-slate-800/50 rounded relative"
-              bind:this={vViewport}
-              onscroll={(e) => (vScrollTop = (e.target as HTMLElement).scrollTop)}
-            >
-              <div style="height: {totalItems * ITEM_HEIGHT}px; position: relative; width: 100%;">
-                {#each visibleTemplates as i}
-                  <div
-                    class="absolute left-0 right-0 px-2 sm:px-2.5 py-1.5 border-b border-green-700/15 flex items-center justify-between gap-2 hover:bg-white/85 dark:hover:bg-slate-700/50"
-                    style="top: {i * ITEM_HEIGHT}px; height: {ITEM_HEIGHT}px;"
-                  >
-                    <span class="flex-1 text-[10px] sm:text-xs font-normal leading-tight overflow-hidden" style="-webkit-line-clamp: 2; display: -webkit-box; -webkit-box-orient: vertical;">
-                      {templates[i] ?? `[テンプレート #${i + 1}] 複数行のコマンド定義サンプルです。\n実行オプション: --mode=fast --target=item_${i + 1}`}</span>
-                    <button
-                      class="bg-green-700 text-white rounded px-2 py-1 sm:px-2.5 sm:py-1.5 text-xs font-bold whitespace-nowrap shrink-0 hover:bg-green-800"
-                      title="確定"
-                      onclick={() => insertTemplate(templates[i] ?? `[テンプレート #${i + 1}] ...`)}
-                    >✓</button>
-                  </div>
-                {/each}
-              </div>
+            <div class="font-bold mb-1 text-sm sm:text-base">myテンプレート ({templates.length}件)</div>
+            <div class="flex-1 overflow-y-auto mt-1.5 bg-white/50 dark:bg-slate-800/50 rounded">
+              {#each templates as tpl}
+                <div class="flex items-start justify-between gap-2 px-2 sm:px-2.5 py-1.5 sm:py-2 border-b border-green-700/15 hover:bg-white/85 dark:hover:bg-slate-700/50">
+                  <span class="flex-1 text-[10px] sm:text-xs font-normal leading-tight whitespace-pre-wrap">{tpl}</span>
+                  <button
+                    class="bg-green-700 text-white rounded px-2 py-1 sm:px-2.5 sm:py-1.5 text-xs font-bold whitespace-nowrap shrink-0 hover:bg-green-800"
+                    title="確定"
+                    onclick={() => insertTemplate(tpl)}
+                  >✓</button>
+                </div>
+              {/each}
+              {#if templates.length === 0}
+                <div class="px-2 py-3 text-xs text-green-900/70 dark:text-green-200/70">テンプレートがありません</div>
+              {/if}
             </div>
           </div>
         {/if}

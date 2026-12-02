@@ -21,27 +21,29 @@
   let showBackToTop = $state(false)
   let viewport: HTMLElement | undefined = $state()
 
-  onMount(async () => {
+  onMount(() => {
     const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
     let unlisten: (() => void) | null = null
 
     if (isTauri) {
-      try {
-        unlisten = await listen<LogLine>('log', (e) => {
-          logs = [...logs, e.payload]
-          if (autoScroll && viewport) {
-            requestAnimationFrame(() => {
-              if (viewport) viewport.scrollTop = viewport.scrollHeight
-            })
-          }
-        })
-        // run_ytdlp を実行
-        await invoke('run_ytdlp', { argv })
-        showBackToTop = true
-      } catch (err) {
-        console.error('run_ytdlp failed', err)
-        showBackToTop = true
-      }
+      ;(async () => {
+        try {
+          unlisten = await listen<LogLine>('log', (e) => {
+            logs = [...logs, e.payload]
+            if (autoScroll && viewport) {
+              requestAnimationFrame(() => {
+                if (viewport) viewport.scrollTop = viewport.scrollHeight
+              })
+            }
+          })
+          // run_ytdlp を実行
+          await invoke('run_ytdlp', { argv })
+          showBackToTop = true
+        } catch (err) {
+          console.error('run_ytdlp failed', err)
+          showBackToTop = true
+        }
+      })()
     } else {
       // ブラウザ用モックログ
       const mockLines = [

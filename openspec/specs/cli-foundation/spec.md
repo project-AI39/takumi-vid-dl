@@ -8,12 +8,12 @@
 
 ### Requirement: CLI バイナリのビルド
 
-リポジトリルートの Cargo プロジェクトから `takumi-vid-dl` という名前の実行可能バイナリをビルドできなければならない（SHALL）。
+リポジトリの Cargo ワークスペースから単一バイナリ `takumi-vid-dl-gui` をビルドできなければならない（SHALL）。ワークスペース root は virtual manifest とし、Rust コアは `crates/takumi-vid-dl`、Tauri バックエンドは `src-tauri` が所有する。`cargo build` (root) は workspace 全体をビルドし、成果物は単一 `target/` に出る。
 
 #### Scenario: バイナリの生成
 
 - **WHEN** `cargo build` を実行する
-- **THEN** `takumi-vid-dl` バイナリが生成され、実行可能である
+- **THEN** `takumi-vid-dl-gui` バイナリが生成され、実行可能である
 
 ### Requirement: 引数なし起動時の終了状態
 
@@ -36,14 +36,19 @@
 
 ### Requirement: 引数なし起動時の bootstrap 実行
 
-引数なしで起動した CLI は、固定文字列を出力する代わりに、runtime と yt-dlp の bootstrap およびバージョン確認を実行しなければならない（SHALL）。引数の有無と TTY の有無にかかわらず、同じ ASCII 追記行で bootstrap とバージョン確認を実行しなければならない（SHALL）。フル画面 UI、alternate screen、raw mode は使用してはならない（SHALL NOT）。
+引数なしで起動した場合は GUI モード (Tauri) で bootstrap およびバージョン確認を実行しなければならない（SHALL）。引数ありで起動した場合は CLI モードで同じ bootstrap とバージョン確認を ASCII 追記行として実行しなければならない（SHALL）。いずれもフル画面 UI、alternate screen、raw mode は使用してはならない（SHALL NOT）。
 
 #### Scenario: 既定起動
 
-- **WHEN** 引数なしで CLI を起動する
-- **THEN** Hello world は出力されず、bootstrap とバージョン確認が ASCII 追記行として実行される
+- **WHEN** 引数なしで起動する
+- **THEN** Tauri ウィンドウが開き、bootstrap とバージョン確認が GUI 進捗として実行される
 
 #### Scenario: TTY での既定起動
 
 - **WHEN** 引数なしで stdout が端末の状態で CLI を起動する
-- **THEN** フル画面 UI ではなく、引数なし時と同じ ASCII 追記行が出力される
+- **THEN** フル画面 UI ではなく、GUI ウィンドウで bootstrap が実行される
+
+#### Scenario: 引数あり起動
+
+- **WHEN** yt-dlp の引数を付けて起動する
+- **THEN** GUI は開かず、bootstrap とバージョン確認が ASCII 追記行として実行される

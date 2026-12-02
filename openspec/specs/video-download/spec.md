@@ -42,7 +42,7 @@ URL と yt-dlp 引数から動画ダウンロードを実行し、bootstrap が�
 
 ### Requirement: JS ランタイム既定値の注入
 
-ユーザーの argv に JavaScript ランタイムの指定が無い場合、システムは bootstrap が配置した Node.js を yt-dlp が利用できるようにする引数をユーザー argv の前方へ追加しなければならない（SHALL）。ユーザー argv に指定がある場合は既定値を追加せず、ユーザー指定を優先しなければならない（SHALL）。指定の検出は最初の `--` までに限り、設定ファイル内の指定は走査してはならない（SHALL NOT）。
+ユーザーの argv に JavaScript ランタイムの指定が無い場合、システムは bootstrap が配置した Node.js を yt-dlp が利用できるようにする引数をユーザー argv の前方へ追加しなければならない（SHALL）。ユーザー argv に指定がある場合は既定値を追加せず、ユーザー指定を優先しなければならない（SHALL）。指定の検出は最初の `--` までに限り、設定ファイル内の指定は走査してはならない（SHALL NOT）。この判定は CLI と GUI の両経路で同一でなければならない（SHALL）。
 
 #### Scenario: 指定が無い場合
 
@@ -64,9 +64,14 @@ URL と yt-dlp 引数から動画ダウンロードを実行し、bootstrap が�
 - **WHEN** `<URL> -- --js-runtimes` で起動する
 - **THEN** `--` 以降は URL として扱われ、Node.js の既定値が追加される
 
+#### Scenario: GUI 経路の同一判定
+
+- **WHEN** GUI で `--ffmpeg-location <PATH>` を含むコマンドを実行する
+- **THEN** CLI と同じ `--` 前走査で判定され、重複した既定値は追加されない
+
 ### Requirement: ffmpeg / ffprobe の既定場所の注入
 
-ユーザーの argv に `--ffmpeg-location` が無い場合、システムは bootstrap が配置した ffmpeg と ffprobe のディレクトリを指す `--ffmpeg-location <配置先>` をユーザー argv の前方へ追加しなければならない（SHALL）。指定がある場合は既定値を追加せず、ユーザー指定を優先しなければならない（SHALL）。ffmpeg と ffprobe は同一ディレクトリに配置され、yt-dlp はこの1つの指定で両方を解決する。検出は最初の `--` までに限り、設定ファイルは走査してはならない（SHALL NOT）。
+ユーザーの argv に `--ffmpeg-location` が無い場合、システムは bootstrap が配置した ffmpeg と ffprobe のディレクトリを指す `--ffmpeg-location <配置先>` をユーザー argv の前方へ追加しなければならない（SHALL）。指定がある場合は既定値を追加せず、ユーザー指定を優先しなければならない（SHALL）。ffmpeg と ffprobe は同一ディレクトリに配置され、yt-dlp はこの1つの指定で両方を解決する。検出は最初の `--` までに限り、設定ファイルは走査してはならない（SHALL NOT）。この判定は CLI と GUI の両経路で同一でなければならない（SHALL）。
 
 #### Scenario: 指定が無い場合
 
@@ -90,7 +95,7 @@ URL と yt-dlp 引数から動画ダウンロードを実行し、bootstrap が�
 
 ### Requirement: UTF-8 出力の既定化
 
-ユーザーの argv に `--encoding` が無い場合、システムは yt-dlp の出力を UTF-8 に固定する引数をユーザー argv の前方へ追加しなければならない（SHALL）。指定がある場合は既定値を追加せず、ユーザー指定を優先しなければならない（SHALL）。検出は最初の `--` までに限り、設定ファイル内の指定は走査してはならない（SHALL NOT）。出力側のデコード方式は変更せず、yt-dlp が UTF-8 を出力することで文字化けを防がなければならない（SHALL）。
+ユーザーの argv に `--encoding` が無い場合、システムは yt-dlp の出力を UTF-8 に固定する引数をユーザー argv の前方へ追加しなければならない（SHALL）。指定がある場合は既定値を追加せず、ユーザー指定を優先しなければならない（SHALL）。検出は最初の `--` までに限り、設定ファイル内の指定は走査してはならない（SHALL NOT）。出力側のデコード方式は変更せず、yt-dlp が UTF-8 を出力することで文字化けを防がなければならない（SHALL）。この判定は CLI と GUI の両経路で同一でなければならない（SHALL）。
 
 #### Scenario: 指定が無い場合
 
@@ -222,3 +227,12 @@ URL と yt-dlp 引数から動画ダウンロードを実行し、bootstrap が�
 
 - **WHEN** yt-dlp がエラーを返す
 - **THEN** 実行段階の失敗理由が表示され、終了コードが非ゼロとなる
+
+### Requirement: 認証情報マスクの対象外
+
+システムは `--headers` と `--add-headers` の値をマスクせず、yt-dlp に合わせて全文表示しなければならない（SHALL）。`-u/-p` 系と `--password` 系のマスク対象は変更しない。
+
+#### Scenario: ヘッダー指定の全文表示
+
+- **WHEN** `--add-headers "Authorization: Bearer TOKEN"` を渡す
+- **THEN** yt-dlp Command にはその値が全文表示される

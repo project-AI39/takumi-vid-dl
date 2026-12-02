@@ -42,16 +42,17 @@
   let finishedAt = $state('')
   let elapsed = $state(0)
 
-  onMount(async () => {
+  onMount(() => {
     const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
     let unlisten: (() => void) | null = null
     let doneUnlisten: (() => void) | null = null
 
     if (isTauri) {
-      try {
-        // 先に listener を登録してから bootstrap を実行
-        unlisten = await listen<ProgressEvent>('progress', (e) => {
+      ;(async () => {
+        try {
+          // 先に listener を登録してから bootstrap を実行
+          unlisten = await listen<ProgressEvent>('progress', (e) => {
           const ev = e.payload
           if (ev.StepStarted) {
             stageStatus[ev.StepStarted.step] = 'running'
@@ -88,6 +89,7 @@
         error = String(e)
         finished = true
       }
+      })()
     } else {
       // ブラウザ (Tauri なし) では 2 秒後に自動遷移
       setTimeout(() => {

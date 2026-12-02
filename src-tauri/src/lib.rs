@@ -44,13 +44,18 @@ fn greet(name: &str) -> String {
     format!("Hello, {}! from Tauri + Svelte", name)
 }
 
-#[tauri::command]
-async fn fetch_ytdlp_help() -> Result<Vec<takumi_vid_dl::core::help::OptionEntry>, String> {
+/// 実行ファイル位置から workspace を解決する単一経路。
+/// Tauri コマンドは直接 `discover` せず本関数を使う。
+fn resolve_workspace() -> Result<takumi_vid_dl::infra::workspace::Workspace, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let root = executable.parent().ok_or("no parent")?.to_path_buf();
     let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
-    let workspace =
-        takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
+    takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn fetch_ytdlp_help() -> Result<Vec<takumi_vid_dl::core::help::OptionEntry>, String> {
+    let workspace = resolve_workspace()?;
     let path = workspace.paths.ytdlp_exe(workspace.platform);
     let text = takumi_vid_dl::core::help::fetch_help(&path).map_err(|e| e.to_string())?;
     Ok(takumi_vid_dl::core::help::parse_help(&text))
@@ -58,11 +63,7 @@ async fn fetch_ytdlp_help() -> Result<Vec<takumi_vid_dl::core::help::OptionEntry
 
 #[tauri::command]
 async fn load_templates() -> Result<Vec<String>, String> {
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let root = executable.parent().ok_or("no parent")?.to_path_buf();
-    let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
-    let workspace =
-        takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
+    let workspace = resolve_workspace()?;
     let path = workspace.app_root.join("templates.txt");
     if !path.exists() {
         return Ok(Vec::new());
@@ -80,10 +81,7 @@ async fn load_templates() -> Result<Vec<String>, String> {
 async fn bootstrap() -> Result<(), String> {
     let app = APP_HANDLE.get().cloned().ok_or("app handle not set")?;
     let sink = TauriEventSink { app: app.clone() };
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let root = executable.parent().ok_or("no parent")?.to_path_buf();
-    let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
-    let workspace = workspace::discover(&root, detected).map_err(|e| e.to_string())?;
+    let workspace = resolve_workspace()?;
     let state = workspace::load(&workspace.state_path).map_err(|e| e.to_string())?;
     takumi_vid_dl::startup::run(
         &sink,
@@ -101,17 +99,10 @@ async fn bootstrap() -> Result<(), String> {
 async fn run_ytdlp(argv: Vec<String>) -> Result<(), String> {
     let app = APP_HANDLE.get().cloned().ok_or("app handle not set")?;
     let sink = TauriLineSink { app: app.clone() };
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let root = executable.parent().ok_or("no parent")?.to_path_buf();
-    let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
-    let workspace =
-        takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
-    let request = takumi_vid_dl::video::DownloadRequest {
-        argv: argv.into_iter().map(std::ffi::OsString::from).collect(),
-        wants_js_default: true,
-        wants_ffmpeg_default: true,
-        wants_encoding_default: true,
-    };
+    let workspace = resolve_workspace()?;
+    let request = takumi_vid_dl::video::DownloadRequest::from_argv(
+        argv.into_iter().map(std::ffi::OsString::from),
+    );
     takumi_vid_dl::video::execute(&request, &workspace, &sink)
         .await
         .map_err(|e| e.to_string())?;

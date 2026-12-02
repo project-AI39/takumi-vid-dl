@@ -1,0 +1,130 @@
+pub mod context;
+pub mod runtime;
+pub mod stages;
+pub mod ytdlp;
+
+use std::future::Future;
+use std::time::Instant;
+
+use anyhow::Result;
+use time::OffsetDateTime;
+
+use crate::core::model::Stage;
+use crate::core::progress::{EventSink, Outcome, ProgressEvent, ResultData, ResultKey, ResultRow};
+use crate::core::state::State;
+use crate::core::versions;
+use crate::infra::workspace::Workspace;
+use crate::phase::{self, PhaseRunner};
+
+pub use context::{BootstrapContext, BootstrapPlan};
+
+pub async fn run(
+    sink: &impl EventSink,
+    workspace: Workspace,
+    state: State,
+    client: reqwest::Client,
+) -> Result<()> {
+    orchestrate_with(sink, workspace, state, client, &BootstrapRunner).await
+}
+
+struct BootstrapRunner;
+
+impl PhaseRunner for BootstrapRunner {
+    type Context = BootstrapContext;
+
+    fn steps() -> &'static [Stage] {
+        &Stage::ALL
+    }
+
+    fn run<'a>(
+        &'a self,
+        step: Stage,
+        ctx: &'a mut BootstrapContext,
+    ) -> impl Future<Output = Result<Outcome>> + 'a {
+        let plan = ctx.plan.clone();
+        let now = ctx.now;
+        async move { Stage::execute(step, &plan, ctx, now).await }
+    }
+}
+
+async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContext>>(
+    sink: &S,
+    workspace: Workspace,
+    state: State,
+    client: reqwest::Client,
+    runner: &R,
+) -> Result<()> {
+    let started = Instant::now();
+    let now = OffsetDateTime::now_utc();
+    let plan = BootstrapPlan::compute(&state, now);
+    let mut ctx = BootstrapContext::new(state, workspace, client, plan, now);
+
+    let outcome = async {
+        phase::run_phase(&mut ctx, runner, sink, |ctx| ResultData {
+            rows: result_rows(ctx),
+            elapsed: started.elapsed(),
+        })
+        .await
+    }
+    .await;
+
+    // 成功・失敗のどちらでも一時成果物を片付ける。
+    cleanup(&ctx).await;
+
+    if let Ok(()) = &outcome {
+        for row in result_rows(&ctx) {
+            sink.emit(ProgressEvent::ResultRow { row });
+        }
+        sink.emit(ProgressEvent::Finished {
+            elapsed: started.elapsed(),
+        });
+    } // run_phase が失敗状態と部分 Result を公開済み
+    outcome
+}
+fn result_rows(ctx: &BootstrapContext) -> Vec<ResultRow> {
+    let mut rows = vec![
+        ResultRow {
+            key: ResultKey::Platform,
+            value: ctx.workspace.platform.id().to_string(),
+        },
+        ResultRow {
+            key: ResultKey::RuntimeDirectory,
+            value: ctx.workspace.runtime_root.display().to_string(),
+        },
+        ResultRow {
+            key: ResultKey::YtdlpDirectory,
+            value: ctx.workspace.paths.ytdlp_dir.display().to_string(),
+        },
+    ];
+    if let Some(versions) = &ctx.versions {
+        for version in versions {
+            let key = match version.tool {
+                versions::Tool::Node => ResultKey::Node,
+                versions::Tool::Ffmpeg => ResultKey::Ffmpeg,
+                versions::Tool::Ffprobe => ResultKey::Ffprobe,
+                versions::Tool::Ytdlp => ResultKey::Ytdlp,
+            };
+            let value = match key {
+                ResultKey::Ffmpeg | ResultKey::Ffprobe => version
+                    .text
+                    .split_once(" Copyright")
+                    .map_or(version.text.clone(), |(before, _)| before.to_string()),
+                _ => version.text.clone(),
+            };
+            rows.push(ResultRow { key, value });
+        }
+    }
+    rows
+}
+
+async fn remove_dir(path: &std::path::Path) {
+    let target = path.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&target)).await;
+}
+
+async fn cleanup(ctx: &BootstrapContext) {
+    remove_dir(&ctx.workspace.run_temp_root).await;
+}
+
+#[cfg(test)]
+mod tests;
