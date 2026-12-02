@@ -2,12 +2,19 @@ use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum ResultKey {
+    #[serde(rename = "platform")]
     Platform,
+    #[serde(rename = "runtime dir")]
     RuntimeDirectory,
+    #[serde(rename = "yt-dlp dir")]
     YtdlpDirectory,
+    #[serde(rename = "Node.js")]
     Node,
+    #[serde(rename = "FFmpeg")]
     Ffmpeg,
+    #[serde(rename = "ffprobe")]
     Ffprobe,
+    #[serde(rename = "yt-dlp")]
     Ytdlp,
 }
 

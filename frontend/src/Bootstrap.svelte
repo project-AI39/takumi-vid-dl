@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { invoke } from '@tauri-apps/api/core'
   import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
 
@@ -49,6 +50,9 @@
 
     if (isTauri) {
       try {
+        // bootstrap を実行
+        await invoke('bootstrap')
+
         unlisten = await listen<ProgressEvent>('progress', (e) => {
           const ev = e.payload
           if (ev.StepStarted) {

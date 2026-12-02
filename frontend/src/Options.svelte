@@ -23,7 +23,7 @@
   let templates = $state<string[]>([])
   // ブラウザ (Tauri なし) では bootstrap をスキップして true にする
   const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
-  let bootstrapDone = $state(!isTauri)
+  let bootstrapDone = $state(true)
   let navMsg = $state('')
 
   // overlay state
@@ -50,10 +50,11 @@
   })
 
   onMount(async () => {
-    const unlisten = await listen('progress', () => {})
-    const doneUnlisten = await listen('bootstrap-done', () => {
-      bootstrapDone = true
-    })
+    try {
+      await listen('progress', () => {})
+    } catch (e) {
+      console.error('listen progress failed', e)
+    }
     try {
       options = await invoke<OptionEntry[]>('fetch_ytdlp_help')
     } catch (e) {
@@ -64,10 +65,7 @@
     } catch (e) {
       console.error('load_templates failed', e)
     }
-    return () => {
-      unlisten()
-      doneUnlisten()
-    }
+    return () => {}
   })
 
   function closeAndInsert(text: string) {
@@ -141,7 +139,10 @@
   {#if overlayOpen}
     <div
       class="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-3 sm:p-6 z-10"
+      role="button"
+      tabindex="0"
       onclick={() => (overlayOpen = false)}
+      onkeydown={(e) => { if (e.key === 'Escape') overlayOpen = false }}
     >
       <div
         class="flex flex-col w-full max-w-[min(90vw,800px)] h-[min(80vh,600px)] rounded-lg overflow-hidden shadow-2xl"

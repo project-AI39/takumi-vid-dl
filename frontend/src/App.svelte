@@ -24,5 +24,5 @@
 {:else if screen === 'run'}
   <Run optionsCommand={optionsCommand} onBack={() => (screen = 'options')} onrun={() => (screen = 'execution')} />
 {:else}
-  <Execution onBack={() => (screen = 'run')} />
+  <Execution argv={optionsCommand.split(/\s+/).filter(Boolean)} onBack={() => (screen = 'run')} />
 {/if}

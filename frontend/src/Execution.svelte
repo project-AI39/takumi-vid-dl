@@ -1,13 +1,15 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
+  import { invoke } from '@tauri-apps/api/core'
   import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
 
   interface Props {
+    argv: string[]
     onBack: () => void
   }
 
-  let { onBack }: Props = $props()
+  let { argv, onBack }: Props = $props()
 
   interface LogLine {
     text: string
@@ -33,8 +35,12 @@
             })
           }
         })
+        // run_ytdlp を実行
+        await invoke('run_ytdlp', { argv })
+        showBackToTop = true
       } catch (err) {
-        console.error('listen log failed', err)
+        console.error('run_ytdlp failed', err)
+        showBackToTop = true
       }
     } else {
       // ブラウザ用モックログ

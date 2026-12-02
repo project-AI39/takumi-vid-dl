@@ -109,9 +109,16 @@ fn result_rows(ctx: &BootstrapContext) -> Vec<ResultRow> {
                 versions::Tool::Ffprobe => ResultKey::Ffprobe,
                 versions::Tool::Ytdlp => ResultKey::Ytdlp,
             };
+            let value = match key {
+                ResultKey::Ffmpeg | ResultKey::Ffprobe => version
+                    .text
+                    .split_once(" Copyright")
+                    .map_or(version.text.clone(), |(before, _)| before.to_string()),
+                _ => version.text.clone(),
+            };
             rows.push(ResultRow {
                 key,
-                value: version.text.clone(),
+                value,
             });
         }
     }
