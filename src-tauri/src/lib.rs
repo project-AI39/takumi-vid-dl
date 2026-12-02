@@ -39,11 +39,6 @@ impl takumi_vid_dl::core::progress::EventSink for TauriEventSink {
     }
 }
 
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! from Tauri + Svelte", name)
-}
-
 /// 実行ファイル位置から workspace を解決する単一経路。
 /// Tauri コマンドは直接 `discover` せず本関数を使う。
 fn resolve_workspace() -> Result<takumi_vid_dl::infra::workspace::Workspace, String> {
@@ -123,7 +118,6 @@ async fn select_folder() -> Result<Option<String>, String> {
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            greet,
             bootstrap,
             run_ytdlp,
             fetch_ytdlp_help,

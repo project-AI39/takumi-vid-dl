@@ -80,16 +80,22 @@ pub async fn run_cli(args: cli::Args, workspace: Workspace, state: State) -> Res
 }
 
 /// 引数なしは bootstrap のみを意味する。引数がある場合だけ download 要求を作る。
+impl From<cli::Args> for video::DownloadRequest {
+    fn from(args: cli::Args) -> Self {
+        Self {
+            argv: args.argv,
+            wants_js_default: args.wants_js_default,
+            wants_ffmpeg_default: args.wants_ffmpeg_default,
+            wants_encoding_default: args.wants_encoding_default,
+        }
+    }
+}
+
 fn download_request(args: cli::Args) -> Option<video::DownloadRequest> {
     if args.argv.is_empty() {
         return None;
     }
-    Some(video::DownloadRequest {
-        argv: args.argv,
-        wants_js_default: args.wants_js_default,
-        wants_ffmpeg_default: args.wants_ffmpeg_default,
-        wants_encoding_default: args.wants_encoding_default,
-    })
+    Some(args.into())
 }
 
 #[cfg(test)]

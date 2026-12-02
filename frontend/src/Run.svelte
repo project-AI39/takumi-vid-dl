@@ -13,7 +13,6 @@
 
   let outputFolder = $state('')
   let urls = $state('')
-  let navMsg = $state('')
 
   /// 表示用プレビューとは別に、実行用 argv 配列を組み立てる。
   /// フォルダや URL は 1 トークンとして保持し、再分割しない。

@@ -150,6 +150,21 @@ fn migrate_legacy(root: &Path, runtime_root: &Path) -> Result<()> {
 }
 
 pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
+    // 純粋検証を副作用より先に行い、前提欠落時は mkdir 前に失敗させる。
+    let runtime_asset_name = runtime_asset(platform, RUNTIME_TAG);
+    let ytdlp_asset_name = ytdlp_asset(platform);
+    ensure!(
+        !runtime_asset_name.is_empty(),
+        "runtime asset name is empty"
+    );
+    ensure!(!ytdlp_asset_name.is_empty(), "yt-dlp asset name is empty");
+    ensure!(!RUNTIME_SUMS.is_empty(), "runtime checksum name is empty");
+    ensure!(
+        !RUNTIME_MANIFEST.is_empty(),
+        "runtime manifest name is empty"
+    );
+    ensure!(!YTDLP_SUMS.is_empty(), "yt-dlp checksum name is empty");
+
     std::fs::create_dir_all(root)
         .with_context(|| format!("cannot create executable directory: {}", root.display()))?;
     ensure!(root.is_dir(), "executable parent is not a directory");
@@ -182,20 +197,6 @@ pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
         std::fs::read(&state_path)
             .with_context(|| format!("state file is not readable: {}", state_path.display()))?;
     }
-
-    let runtime_asset_name = runtime_asset(platform, RUNTIME_TAG);
-    let ytdlp_asset_name = ytdlp_asset(platform);
-    ensure!(
-        !runtime_asset_name.is_empty(),
-        "runtime asset name is empty"
-    );
-    ensure!(!ytdlp_asset_name.is_empty(), "yt-dlp asset name is empty");
-    ensure!(!RUNTIME_SUMS.is_empty(), "runtime checksum name is empty");
-    ensure!(
-        !RUNTIME_MANIFEST.is_empty(),
-        "runtime manifest name is empty"
-    );
-    ensure!(!YTDLP_SUMS.is_empty(), "yt-dlp checksum name is empty");
 
     Ok(Workspace {
         root: root.to_path_buf(),
