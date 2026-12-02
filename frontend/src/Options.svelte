@@ -137,12 +137,14 @@
 
   <!-- overlay -->
   {#if overlayOpen}
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-3 sm:p-6 z-10"
       role="button"
       tabindex="0"
       onclick={() => (overlayOpen = false)}
-      onkeydown={(e) => { if (e.key === 'Escape') overlayOpen = false }}
+      onkeydown={(e) => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') overlayOpen = false }}
     >
       <div
         class="flex flex-col w-full max-w-[min(90vw,800px)] h-[min(80vh,600px)] rounded-lg overflow-hidden shadow-2xl"

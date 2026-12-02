@@ -38,9 +38,10 @@
 
   <!-- 出力フォルダ -->
   <div class="flex flex-col gap-2">
-    <label class="text-sm font-medium">出力フォルダ</label>
+    <label class="text-sm font-medium" for="output-folder">出力フォルダ</label>
     <div class="flex gap-2">
       <input
+        id="output-folder"
         class="flex-1 border rounded px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800"
         bind:value={outputFolder}
         placeholder="C:\output"
@@ -51,8 +52,9 @@
 
   <!-- URL 入力 -->
   <div class="flex flex-col gap-2 flex-1 min-h-0">
-    <label class="text-sm font-medium">URLs (1行1URL)</label>
+    <label class="text-sm font-medium" for="urls">URLs (1行1URL)</label>
     <textarea
+      id="urls"
       class="flex-1 w-full min-h-[6rem] bg-white/70 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-600 rounded-md p-2.5 font-mono text-xs sm:text-sm resize-none outline-none"
       bind:value={urls}
       placeholder="https://www.youtube.com/watch?v=..."
@@ -61,7 +63,7 @@
 
   <!-- コマンドプレビュー -->
   <div class="flex flex-col gap-2">
-    <label class="text-sm font-medium">実行コマンド</label>
+    <span class="text-sm font-medium">実行コマンド</span>
     <pre class="bg-slate-200 dark:bg-slate-800 rounded p-3 text-xs sm:text-sm font-mono whitespace-pre-wrap break-all min-h-[3rem]">{commandPreview || '(コマンドがここに表示されます)'}</pre>
   </div>
 

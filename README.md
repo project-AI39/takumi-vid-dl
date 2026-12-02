@@ -1,6 +1,10 @@
 # takumi-vid-dl
 
-起動時にポータブルな Node.js / FFmpeg / yt-dlp を検証・配置し、配置済みの yt-dlp で動画をダウンロードする CLI です。
+Tauri 2 + Svelte 5 で構築された GUI と CLI を統合した動画ダウンローダーです。
+起動時にポータブルな Node.js / FFmpeg / yt-dlp を検証・配置し、配置済みの yt-dlp で動画をダウンロードします。
+
+- **GUI モード**: 引数なしで起動 → Tauri ウィンドウが開きます
+- **CLI モード**: 引数を付けて起動 → ASCII 追記行で bootstrap + ダウンロード
 
 ## 使い方
 
