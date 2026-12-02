@@ -4,6 +4,12 @@
   import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
 
+  interface Props {
+    onnext?: (command: string) => void
+  }
+
+  let { onnext }: Props = $props()
+
   interface OptionEntry {
     section: string
     short: string | null
@@ -119,7 +125,7 @@
         class="w-10 h-8 sm:w-12 sm:h-9 rounded bg-blue-600 text-white font-bold flex items-center justify-center hover:bg-blue-700 disabled:opacity-50 text-sm sm:text-base"
         title="次に進む"
         disabled={!bootstrapDone}
-        onclick={() => (navMsg = 'next')}
+        onclick={() => { if (onnext) onnext(command); else navMsg = 'next' }}
       >→</button>
     </div>
     {#if navMsg}

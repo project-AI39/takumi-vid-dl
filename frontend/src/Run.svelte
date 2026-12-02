@@ -1,0 +1,72 @@
+<script lang="ts">
+  import { Button } from '$lib/components/ui/button'
+  import { invoke } from '@tauri-apps/api/core'
+  import { onMount } from 'svelte'
+
+  interface Props {
+    optionsCommand: string
+    onBack: () => void
+  }
+
+  let { optionsCommand, onBack }: Props = $props()
+
+  let outputFolder = $state('')
+  let urls = $state('')
+  let navMsg = $state('')
+
+  async function selectFolder() {
+    try {
+      const folder = await invoke<string | null>('select_folder')
+      if (folder) {
+        outputFolder = folder
+      }
+    } catch (e) {
+      console.error('select_folder failed', e)
+    }
+  }
+
+  const commandPreview = $derived(
+    [optionsCommand, outputFolder ? `--output-dir "${outputFolder}"` : '', urls]
+      .filter(Boolean)
+      .join(' ')
+  )
+</script>
+
+<main class="min-h-screen flex flex-col gap-4 p-4 sm:p-6 bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100">
+  <h1 class="text-2xl font-bold">Run</h1>
+
+  <!-- 出力フォルダ -->
+  <div class="flex flex-col gap-2">
+    <label class="text-sm font-medium">出力フォルダ</label>
+    <div class="flex gap-2">
+      <input
+        class="flex-1 border rounded px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800"
+        bind:value={outputFolder}
+        placeholder="C:\output"
+      />
+      <Button variant="outline" onclick={selectFolder}>📁</Button>
+    </div>
+  </div>
+
+  <!-- URL 入力 -->
+  <div class="flex flex-col gap-2 flex-1 min-h-0">
+    <label class="text-sm font-medium">URLs (1行1URL)</label>
+    <textarea
+      class="flex-1 w-full min-h-[6rem] bg-white/70 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-600 rounded-md p-2.5 font-mono text-xs sm:text-sm resize-none outline-none"
+      bind:value={urls}
+      placeholder="https://www.youtube.com/watch?v=..."
+    ></textarea>
+  </div>
+
+  <!-- コマンドプレビュー -->
+  <div class="flex flex-col gap-2">
+    <label class="text-sm font-medium">実行コマンド</label>
+    <pre class="bg-slate-200 dark:bg-slate-800 rounded p-3 text-xs sm:text-sm font-mono whitespace-pre-wrap break-all min-h-[3rem]">{commandPreview || '(コマンドがここに表示されます)'}</pre>
+  </div>
+
+  <!-- ナビゲーション -->
+  <div class="flex justify-between items-center">
+    <Button variant="secondary" onclick={onBack}>←</Button>
+    <Button>▶ Run</Button>
+  </div>
+</main>

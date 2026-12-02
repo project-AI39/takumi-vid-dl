@@ -1,6 +1,7 @@
 use serde::Serialize;
 use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter};
+use tauri_plugin_dialog::DialogExt;
 use takumi_vid_dl::core::progress::ProgressEvent;
 use takumi_vid_dl::infra::workspace;
 
@@ -106,12 +107,23 @@ async fn run_ytdlp(argv: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+async fn select_folder() -> Result<Option<String>, String> {
+    let app = APP_HANDLE.get().cloned().ok_or("app handle not set")?;
+    let folder = app.dialog().file().blocking_pick_folder();
+    match folder {
+        Some(fp) => Ok(Some(fp.to_string())),
+        None => Ok(None),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![greet, bootstrap, run_ytdlp, fetch_ytdlp_help, load_templates])
+        .invoke_handler(tauri::generate_handler![greet, bootstrap, run_ytdlp, fetch_ytdlp_help, load_templates, select_folder])
         .setup(|app| {
             let _ = APP_HANDLE.set(app.handle().clone());
+            app.handle().plugin(tauri_plugin_dialog::init())?;
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
