@@ -15,7 +15,7 @@ fn main() {
         }
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(async {
-            if let Err(error) = takumi_vid_dl::app::run().await {
+            if let Err(error) = app_lib::app::run().await {
                 eprintln!("error: {error:#}");
                 std::process::exit(1);
             }

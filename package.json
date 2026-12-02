@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "npm run tauri:dev",
     "build": "npm --prefix frontend run build",
-    "build:debug": "npm run build && cargo build --manifest-path src-tauri/Cargo.toml",
+    "build:debug": "npm run build && cargo build --manifest-path backend/Cargo.toml",
     "build:release": "npm run tauri:build",
     "tauri:dev": "npx tauri dev",
     "tauri:build": "npx tauri build"

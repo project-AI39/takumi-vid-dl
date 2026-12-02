@@ -3661,32 +3661,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "takumi-vid-dl"
+name = "takumi-vid-dl-gui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "log",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "time",
- "tokio",
- "zip",
-]
-
-[[package]]
-name = "takumi-vid-dl-gui"
-version = "0.1.0"
-dependencies = [
- "log",
- "serde",
- "serde_json",
- "takumi-vid-dl",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-log",
+ "time",
  "tokio",
+ "zip",
 ]
 
 [[package]]

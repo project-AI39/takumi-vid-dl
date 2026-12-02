@@ -1,7 +1,16 @@
+pub mod app;
+pub mod cli;
+pub mod core;
+pub mod infra;
+pub mod phase;
+pub mod startup;
+pub mod ui;
+pub mod video;
+
+use crate::core::progress::ProgressEvent;
+use crate::infra::workspace;
 use serde::Serialize;
 use std::sync::OnceLock;
-use takumi_vid_dl::core::progress::ProgressEvent;
-use takumi_vid_dl::infra::workspace;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_dialog::DialogExt;
 
@@ -21,7 +30,7 @@ pub struct TauriLineSink {
     pub app: AppHandle,
 }
 
-impl takumi_vid_dl::core::output::LineSink for TauriLineSink {
+impl crate::core::output::LineSink for TauriLineSink {
     fn line(&self, text: &str, stderr: bool) {
         let _ = self.app.emit(
             "log",
@@ -33,7 +42,7 @@ impl takumi_vid_dl::core::output::LineSink for TauriLineSink {
     }
 }
 
-impl takumi_vid_dl::core::progress::EventSink for TauriEventSink {
+impl crate::core::progress::EventSink for TauriEventSink {
     fn emit(&self, event: ProgressEvent) {
         let _ = self.app.emit("progress", event);
     }
@@ -41,19 +50,19 @@ impl takumi_vid_dl::core::progress::EventSink for TauriEventSink {
 
 /// 実行ファイル位置から workspace を解決する単一経路。
 /// Tauri コマンドは直接 `discover` せず本関数を使う。
-fn resolve_workspace() -> Result<takumi_vid_dl::infra::workspace::Workspace, String> {
+fn resolve_workspace() -> Result<crate::infra::workspace::Workspace, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let root = executable.parent().ok_or("no parent")?.to_path_buf();
-    let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
-    takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())
+    let detected = crate::core::layout::detect().map_err(|e| e.to_string())?;
+    crate::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn fetch_ytdlp_help() -> Result<Vec<takumi_vid_dl::core::help::OptionEntry>, String> {
+async fn fetch_ytdlp_help() -> Result<Vec<crate::core::help::OptionEntry>, String> {
     let workspace = resolve_workspace()?;
     let path = workspace.paths.ytdlp_exe(workspace.platform);
-    let text = takumi_vid_dl::core::help::fetch_help(&path).map_err(|e| e.to_string())?;
-    Ok(takumi_vid_dl::core::help::parse_help(&text))
+    let text = crate::core::help::fetch_help(&path).map_err(|e| e.to_string())?;
+    Ok(crate::core::help::parse_help(&text))
 }
 
 #[tauri::command]
@@ -78,14 +87,9 @@ async fn bootstrap() -> Result<(), String> {
     let sink = TauriEventSink { app: app.clone() };
     let workspace = resolve_workspace()?;
     let state = workspace::load(&workspace.state_path).map_err(|e| e.to_string())?;
-    takumi_vid_dl::startup::run(
-        &sink,
-        workspace,
-        state,
-        takumi_vid_dl::infra::http::client(),
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    crate::startup::run(&sink, workspace, state, crate::infra::http::client())
+        .await
+        .map_err(|e| e.to_string())?;
     let _ = app.emit("bootstrap-done", ());
     Ok(())
 }
@@ -95,10 +99,9 @@ async fn run_ytdlp(argv: Vec<String>) -> Result<(), String> {
     let app = APP_HANDLE.get().cloned().ok_or("app handle not set")?;
     let sink = TauriLineSink { app: app.clone() };
     let workspace = resolve_workspace()?;
-    let request = takumi_vid_dl::video::DownloadRequest::from_argv(
-        argv.into_iter().map(std::ffi::OsString::from),
-    );
-    takumi_vid_dl::video::execute(&request, &workspace, &sink)
+    let request =
+        crate::video::DownloadRequest::from_argv(argv.into_iter().map(std::ffi::OsString::from));
+    crate::video::execute(&request, &workspace, &sink)
         .await
         .map_err(|e| e.to_string())?;
     Ok(())

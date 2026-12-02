@@ -137,7 +137,7 @@ openspec validate --all --strict
 
 単一バイナリ `takumi-vid-dl-gui` (GUI/CLI 両モード) が `target/debug/` に出ます。
 root `Cargo.toml` はビルド成果物を出さない virtual manifest です
-(Rust コア: `crates/takumi-vid-dl`、Tauri バックエンド: `src-tauri`)。
+(Rust: `backend/` 単一 package に Tauri バックエンドとコアを統合)。
 
 frontend の型・a11y 検証:
 
@@ -154,12 +154,12 @@ npx --prefix frontend svelte-check --tsconfig ./tsconfig.app.json
 
 Tauri の hook (`beforeDevCommand`/`beforeBuildCommand`) は repo root から
 実行される前提で `npm --prefix frontend ...` に統一しています。
-`frontendDist` (`../frontend/dist`) のみ `src-tauri/` 基準の相対パスです。
+`frontendDist` (`../frontend/dist`) のみ `backend/` 基準の相対パスです。
 
 ### ビルド
 
 ```text
-cargo build --manifest-path src-tauri/Cargo.toml
+cargo build --manifest-path backend/Cargo.toml
 npm run tauri:build
 npm run build
 ```
