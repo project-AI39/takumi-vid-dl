@@ -84,6 +84,8 @@
         })
       } catch (e) {
         console.error('listen failed', e)
+        error = String(e)
+        finished = true
       }
     } else {
       // ブラウザ (Tauri なし) では 2 秒後に自動遷移
