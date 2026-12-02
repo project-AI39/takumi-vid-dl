@@ -1,5 +1,6 @@
-use std::cell::{Cell, RefCell};
 use std::io::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::sync::OnceLock;
 use time::OffsetDateTime;
 
@@ -11,7 +12,6 @@ use tokio::sync::watch;
 
 use crate::core::output::LineSink;
 use crate::core::progress::{ProgressState, Stage, StageStatus};
-
 /// yt-dlp 由来の ANSI エスケープと bare CR を best-effort で落とす。
 pub fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -65,33 +65,33 @@ pub fn result_label(stderr_lines: usize, exit_code: Option<i32>) -> String {
 ///
 /// `render()` で状態を ASCII 追記行へ変換し、`LineSink` として yt-dlp の行も
 /// 同じ writer へ出力する。端末ハンドルはこの型だけが持つ。
-pub struct Output<W: Write, E: Write> {
-    out: RefCell<W>,
-    err: RefCell<E>,
-    stderr_lines: Cell<usize>,
+pub struct Output<W: Write + Send, E: Write + Send> {
+    out: Mutex<W>,
+    err: Mutex<E>,
+    stderr_lines: AtomicUsize,
 }
 
-impl<W: Write, E: Write> Output<W, E> {
+impl<W: Write + Send, E: Write + Send> Output<W, E> {
     pub fn new(out: W, err: E) -> Self {
         Self {
-            out: RefCell::new(out),
-            err: RefCell::new(err),
-            stderr_lines: Cell::new(0),
+            out: Mutex::new(out),
+            err: Mutex::new(err),
+            stderr_lines: AtomicUsize::new(0),
         }
     }
 
     pub fn stderr_lines(&self) -> usize {
-        self.stderr_lines.get()
+        self.stderr_lines.load(Ordering::Relaxed)
     }
 
     fn write_out(&self, text: &str) -> Result<()> {
-        writeln!(self.out.borrow_mut(), "{text}")?;
+        writeln!(self.out.lock().unwrap(), "{text}")?;
         Ok(())
     }
 
     fn flush(&self) -> Result<()> {
-        self.out.borrow_mut().flush()?;
-        self.err.borrow_mut().flush()?;
+        self.out.lock().unwrap().flush()?;
+        self.err.lock().unwrap().flush()?;
         Ok(())
     }
 
@@ -271,14 +271,26 @@ impl<W: Write, E: Write> Output<W, E> {
     }
 }
 
-impl<W: Write, E: Write> LineSink for Output<W, E> {
+impl<W, E> LineSink for Output<W, E>
+where
+    W: Write + Send,
+    E: Write + Send,
+{
     fn line(&self, text: &str, stderr: bool) {
         let clean = strip_ansi(text);
         if stderr {
-            self.stderr_lines.set(self.stderr_lines.get() + 1);
-            let _ = writeln!(self.err.borrow_mut(), "  LOG  | {:<14} : {clean}", "output");
+            self.stderr_lines.fetch_add(1, Ordering::Relaxed);
+            let _ = writeln!(
+                self.err.lock().unwrap(),
+                "  LOG  | {:<14} : {clean}",
+                "output"
+            );
         } else {
-            let _ = writeln!(self.out.borrow_mut(), "  LOG  | {:<14} : {clean}", "output");
+            let _ = writeln!(
+                self.out.lock().unwrap(),
+                "  LOG  | {:<14} : {clean}",
+                "output"
+            );
         }
     }
 }

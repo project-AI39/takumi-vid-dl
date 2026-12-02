@@ -1,5 +1,5 @@
 /// core の下位モデル。Stage / StageStatus / Outcome は framework に依存しない。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum Stage {
     OsDetection,
     RuntimeDownload,

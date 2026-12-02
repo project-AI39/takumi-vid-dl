@@ -87,8 +87,8 @@ fn output_writes_log_lines_to_selected_stream_and_counts_stderr() {
     }
     output.line("\x1b[33mWARNING: x\x1b[0m", true);
 
-    let out = String::from_utf8(output.out.borrow().clone()).unwrap();
-    let err = String::from_utf8(output.err.borrow().clone()).unwrap();
+    let out = String::from_utf8(output.out.lock().unwrap().clone()).unwrap();
+    let err = String::from_utf8(output.err.lock().unwrap().clone()).unwrap();
     assert_eq!(out.lines().count(), 12);
     assert!(out.contains("line0"));
     assert!(out.contains("line11"));
@@ -101,7 +101,7 @@ fn output_writes_log_lines_to_selected_stream_and_counts_stderr() {
 fn output_keeps_utf8_log_line_verbatim() {
     let output = Output::new(Vec::new(), Vec::new());
     output.line("ダウンロード: 動画.webm", false);
-    let out = String::from_utf8(output.out.borrow().clone()).unwrap();
+    let out = String::from_utf8(output.out.lock().unwrap().clone()).unwrap();
     assert!(out.contains("ダウンロード: 動画.webm"));
 }
 
@@ -115,7 +115,7 @@ async fn write_dashboard_matches_render_for_completed_state() {
         let output = Output::new(Vec::new(), Vec::new());
         let mut rx = rx;
         output.render(&mut rx).await.unwrap();
-        let bytes = output.out.borrow().clone();
+        let bytes = output.out.lock().unwrap().clone();
         String::from_utf8(bytes).unwrap()
     };
 
@@ -124,7 +124,7 @@ async fn write_dashboard_matches_render_for_completed_state() {
         output
             .write_dashboard(&state, "2026-12-01 01:52:00", "2026-12-01 01:52:01")
             .unwrap();
-        let bytes = output.out.borrow().clone();
+        let bytes = output.out.lock().unwrap().clone();
         String::from_utf8(bytes).unwrap()
     };
 
@@ -164,7 +164,7 @@ fn write_dashboard_keeps_stderr_label_without_color() {
     output
         .write_dashboard(&state, "2026-12-01 01:52:00", "2026-12-01 01:52:01")
         .unwrap();
-    let rendered = String::from_utf8(output.out.borrow().clone()).unwrap();
+    let rendered = String::from_utf8(output.out.lock().unwrap().clone()).unwrap();
 
     assert!(rendered.contains("WARN (stderr 2 lines)"));
     assert!(!rendered.contains('\x1b'));
@@ -185,7 +185,7 @@ fn write_dashboard_orders_download_sections() {
     output
         .write_dashboard(&state, "2026-12-01 01:52:00", "2026-12-01 01:52:01")
         .unwrap();
-    let rendered = String::from_utf8(output.out.borrow().clone()).unwrap();
+    let rendered = String::from_utf8(output.out.lock().unwrap().clone()).unwrap();
 
     let command = rendered.find("--- [ COMMAND ] ---").unwrap();
     let log = rendered.find("--- [ LOG ] ---").unwrap();
@@ -212,7 +212,7 @@ async fn output_render_is_identical_for_both_tty_states() {
         let output = Output::new(Vec::new(), Vec::new());
         let mut rx = rx;
         output.render(&mut rx).await.unwrap();
-        outputs.push(String::from_utf8(output.out.borrow().clone()).unwrap());
+        outputs.push(String::from_utf8(output.out.lock().unwrap().clone()).unwrap());
     }
     assert_eq!(outputs[0], outputs[1]);
     assert!(!outputs[0].contains('\x1b'));
@@ -238,7 +238,7 @@ async fn output_render_uses_plain_stage_markers() {
     let output = Output::new(Vec::new(), Vec::new());
     let mut rx = rx;
     output.render(&mut rx).await.unwrap();
-    let rendered = String::from_utf8(output.out.borrow().clone()).unwrap();
+    let rendered = String::from_utf8(output.out.lock().unwrap().clone()).unwrap();
     assert!(rendered.contains("[ OK ]"), "{rendered}");
     assert!(rendered.contains("detecting host platform"), "{rendered}");
     assert!(rendered.contains("[ ERROR ]"), "{rendered}");
@@ -257,7 +257,7 @@ async fn output_render_prints_banner_sections_and_result_in_order() {
     let output = Output::new(Vec::new(), Vec::new());
     let mut rx = rx;
     output.render(&mut rx).await.unwrap();
-    let rendered = String::from_utf8(output.out.borrow().clone()).unwrap();
+    let rendered = String::from_utf8(output.out.lock().unwrap().clone()).unwrap();
 
     assert!(rendered.starts_with("="), "{rendered}");
     let runtime = rendered.find("RUNTIME").unwrap();

@@ -225,12 +225,12 @@ impl InjectedArtifacts {
 /// イベントを記録しつつ watch へ適用する sink。旧 state 検証と新 event 検証を同時に走らせる。
 struct TestSink<'a> {
     watch: &'a watch::Sender<ProgressState>,
-    events: RefCell<Vec<ProgressEvent>>,
+    events: std::sync::Mutex<Vec<ProgressEvent>>,
 }
 
 impl EventSink for TestSink<'_> {
     fn emit(&self, event: ProgressEvent) {
-        self.events.borrow_mut().push(event.clone());
+        self.events.lock().unwrap().push(event.clone());
         self.watch.emit(event);
     }
 }
@@ -403,7 +403,7 @@ where
     let (tx, rx) = watch::channel(ProgressState::default());
     let sink = TestSink {
         watch: &tx,
-        events: RefCell::new(Vec::new()),
+        events: std::sync::Mutex::new(Vec::new()),
     };
     let result = orchestrate_with(
         &sink,
@@ -418,7 +418,7 @@ where
     let context = format!("case [{}]", describe(&script));
     assert_laws(
         &script,
-        &sink.events.into_inner(),
+        &sink.events.lock().unwrap().clone(),
         &calls,
         &final_state,
         &context,
@@ -557,7 +557,7 @@ async fn stages_publish_running_then_terminal() {
     let (tx, _rx) = watch::channel(ProgressState::default());
     let sink = TestSink {
         watch: &tx,
-        events: RefCell::new(Vec::new()),
+        events: std::sync::Mutex::new(Vec::new()),
     };
     let _ = orchestrate_with(
         &sink,
@@ -567,7 +567,7 @@ async fn stages_publish_running_then_terminal() {
         &runner,
     )
     .await;
-    let events = sink.events.into_inner();
+    let events = sink.events.lock().unwrap().clone();
 
     for (index, stage) in Stage::ALL.iter().enumerate().take(3) {
         let starts = events

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum ResultKey {
     Platform,
     RuntimeDirectory,
@@ -26,7 +26,7 @@ impl ResultKey {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct ResultRow {
     pub key: ResultKey,
     pub value: String,

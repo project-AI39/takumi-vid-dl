@@ -33,11 +33,11 @@ pub async fn run() -> Result<()> {
     let workspace = workspace::discover(root, detected)?;
     let state = workspace::load(&workspace.state_path)?;
 
-    run_legacy(args, workspace, state).await
+    run_cli(args, workspace, state).await
 }
 
 /// bootstrap の後に download を実行する。出力は `Output` 1箇所へ集約する。
-async fn run_legacy(args: cli::Args, workspace: Workspace, state: State) -> Result<()> {
+pub async fn run_cli(args: cli::Args, workspace: Workspace, state: State) -> Result<()> {
     let (tx, rx) = watch::channel(ProgressState::default());
     let output = ui::Output::new(stdout(), stderr());
     let output_ref = &output;
