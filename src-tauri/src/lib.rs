@@ -1,9 +1,9 @@
 use serde::Serialize;
 use std::sync::OnceLock;
-use tauri::{AppHandle, Emitter};
-use tauri_plugin_dialog::DialogExt;
 use takumi_vid_dl::core::progress::ProgressEvent;
 use takumi_vid_dl::infra::workspace;
+use tauri::{AppHandle, Emitter};
+use tauri_plugin_dialog::DialogExt;
 
 #[derive(Clone, Serialize)]
 pub struct LogLine {
@@ -23,10 +23,13 @@ pub struct TauriLineSink {
 
 impl takumi_vid_dl::core::output::LineSink for TauriLineSink {
     fn line(&self, text: &str, stderr: bool) {
-        let _ = self.app.emit("log", LogLine {
-            text: text.to_string(),
-            stderr,
-        });
+        let _ = self.app.emit(
+            "log",
+            LogLine {
+                text: text.to_string(),
+                stderr,
+            },
+        );
     }
 }
 
@@ -46,7 +49,8 @@ async fn fetch_ytdlp_help() -> Result<Vec<takumi_vid_dl::core::help::OptionEntry
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let root = executable.parent().ok_or("no parent")?.to_path_buf();
     let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
-    let workspace = takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
+    let workspace =
+        takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
     let path = workspace.paths.ytdlp_exe(workspace.platform);
     let text = takumi_vid_dl::core::help::fetch_help(&path).map_err(|e| e.to_string())?;
     Ok(takumi_vid_dl::core::help::parse_help(&text))
@@ -57,7 +61,8 @@ async fn load_templates() -> Result<Vec<String>, String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let root = executable.parent().ok_or("no parent")?.to_path_buf();
     let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
-    let workspace = takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
+    let workspace =
+        takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
     let path = workspace.app_root.join("templates.txt");
     if !path.exists() {
         return Ok(Vec::new());
@@ -80,9 +85,14 @@ async fn bootstrap() -> Result<(), String> {
     let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
     let workspace = workspace::discover(&root, detected).map_err(|e| e.to_string())?;
     let state = workspace::load(&workspace.state_path).map_err(|e| e.to_string())?;
-    takumi_vid_dl::startup::run(&sink, workspace, state, takumi_vid_dl::infra::http::client())
-        .await
-        .map_err(|e| e.to_string())?;
+    takumi_vid_dl::startup::run(
+        &sink,
+        workspace,
+        state,
+        takumi_vid_dl::infra::http::client(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     let _ = app.emit("bootstrap-done", ());
     Ok(())
 }
@@ -94,7 +104,8 @@ async fn run_ytdlp(argv: Vec<String>) -> Result<(), String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let root = executable.parent().ok_or("no parent")?.to_path_buf();
     let detected = takumi_vid_dl::core::layout::detect().map_err(|e| e.to_string())?;
-    let workspace = takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
+    let workspace =
+        takumi_vid_dl::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())?;
     let request = takumi_vid_dl::video::DownloadRequest {
         argv: argv.into_iter().map(std::ffi::OsString::from).collect(),
         wants_js_default: true,
@@ -120,7 +131,14 @@ async fn select_folder() -> Result<Option<String>, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![greet, bootstrap, run_ytdlp, fetch_ytdlp_help, load_templates, select_folder])
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            bootstrap,
+            run_ytdlp,
+            fetch_ytdlp_help,
+            load_templates,
+            select_folder
+        ])
         .setup(|app| {
             let _ = APP_HANDLE.set(app.handle().clone());
             app.handle().plugin(tauri_plugin_dialog::init())?;
