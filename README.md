@@ -152,3 +152,35 @@ npm run dev
 npm run tauri:dev
 npm run cli:run -- --version
 `	ext
+
+
+## ビルドモード
+
+| モード | コマンド | 説明 |
+|---|---|---|
+| ライブコーディング | `npm run dev` | Vite HMR + Tauri dev (HMR) |
+| デバッグビルド | `npm run build:debug` | cargo build + npm build (debug) |
+| リリースビルド | `npm run build:release` | cargo tauri build (release) |
+
+### 開発
+
+``text
+npm run dev
+``text
+
+### ビルド
+
+``text
+npm run build:debug
+npm run build:release
+``text
+
+### 実行
+
+``text
+# GUI モード (引数なし)
+./src-tauri/target/debug/takumi-vid-dl-gui.exe
+
+# CLI モード (引数あり)
+./src-tauri/target/debug/takumi-vid-dl-gui.exe --version
+``text
