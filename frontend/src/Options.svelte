@@ -21,7 +21,9 @@
   let command = $state('')
   let options = $state<OptionEntry[]>([])
   let templates = $state<string[]>([])
-  let bootstrapDone = $state(false)
+  // ブラウザ (Tauri なし) では bootstrap をスキップして true にする
+  const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  let bootstrapDone = $state(!isTauri)
   let navMsg = $state('')
 
   // overlay state
@@ -124,8 +126,10 @@
       <button
         class="w-10 h-8 sm:w-12 sm:h-9 rounded bg-blue-600 text-white font-bold flex items-center justify-center hover:bg-blue-700 disabled:opacity-50 text-sm sm:text-base"
         title="次に進む"
-        disabled={!bootstrapDone}
-        onclick={() => { if (onnext) onnext(command); else navMsg = 'next' }}
+        onclick={() => {
+          if (!bootstrapDone && !confirm('bootstrap が未完了です。続行しますか?')) return
+          if (onnext) onnext(command); else navMsg = 'next'
+        }}
       >→</button>
     </div>
     {#if navMsg}
