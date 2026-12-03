@@ -121,6 +121,14 @@ impl<W: Write + Send, E: Write + Send> Output<W, E> {
                             self.write_out(&preflight_row(label, desc, "OK"))?;
                             printed[index] = true;
                         }
+                        StageStatus::Skipped => {
+                            self.write_out(&preflight_row(label, desc, "SKIP"))?;
+                            printed[index] = true;
+                        }
+                        StageStatus::Aborted => {
+                            self.write_out(&preflight_row(label, desc, "ABORT"))?;
+                            printed[index] = true;
+                        }
                         StageStatus::Failed(reason) => {
                             self.write_out(&preflight_row(label, desc, "ERROR"))?;
                             self.write_out(&format!("           reason: {}", reason))?;
@@ -248,6 +256,8 @@ fn preflight_lines(state: &ProgressState) -> Vec<String> {
         let (label, desc) = (stage.label(), stage.description());
         match status {
             StageStatus::Success => lines.push(preflight_row(label, desc, "OK")),
+            StageStatus::Skipped => lines.push(preflight_row(label, desc, "SKIP")),
+            StageStatus::Aborted => lines.push(preflight_row(label, desc, "ABORT")),
             StageStatus::Failed(reason) => {
                 lines.push(preflight_row(label, desc, "ERROR"));
                 lines.push(format!("           reason: {}", reason));

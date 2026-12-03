@@ -246,6 +246,28 @@ async fn output_render_uses_plain_stage_markers() {
 }
 
 #[tokio::test]
+async fn output_render_prints_skipped_and_aborted_stages() {
+    let mut state = ProgressState::default();
+    state.set(Stage::OsDetection, StageStatus::Success);
+    state.set(Stage::RuntimeDownload, StageStatus::Skipped);
+    state.set(Stage::RuntimeChecksum, StageStatus::Aborted);
+    state.apply(ProgressEvent::Failed {
+        message: "network down".into(),
+    });
+    state.apply(ProgressEvent::Finished {
+        elapsed: Duration::ZERO,
+    });
+    let (tx, rx) = watch::channel(state);
+    drop(tx);
+    let output = Output::new(Vec::new(), Vec::new());
+    let mut rx = rx;
+    output.render(&mut rx).await.unwrap();
+    let rendered = String::from_utf8(output.out.lock().unwrap().clone()).unwrap();
+    assert!(rendered.contains("[ SKIP ]"), "{rendered}");
+    assert!(rendered.contains("[ ABORT ]"), "{rendered}");
+}
+
+#[tokio::test]
 async fn output_render_prints_banner_sections_and_result_in_order() {
     let mut state = completed_state();
     state.apply(ProgressEvent::DownloadStarted {
