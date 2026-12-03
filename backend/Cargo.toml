@@ -26,6 +26,7 @@ sha2 = "0.10"
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
+tauri-plugin-opener = "2"
 time = { version = "0.3", features = ["formatting", "parsing", "serde", "local-offset"] }
 tokio = { version = "1", features = ["full"] }
 zip = "2"

@@ -1,8 +1,9 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core'
+  import { openUrl } from '@tauri-apps/plugin-opener'
   import { onMount } from 'svelte'
   import AppShell from '$lib/components/layout/AppShell.svelte'
-  import { ArrowRight, Layers, List, Plus, Search, X } from '@lucide/svelte'
+  import { ArrowRight, ExternalLink, Layers, List, Plus, Search, X } from '@lucide/svelte'
 
   interface Props {
     onnext?: (command: string) => void
@@ -16,6 +17,18 @@
     long: string
     metavar: string | null
     description: string[]
+  }
+
+  const DOCS_URL = 'https://github.com/yt-dlp/yt-dlp'
+
+  async function openDocs(event: MouseEvent) {
+    event.preventDefault()
+    try {
+      await openUrl(DOCS_URL)
+    } catch (e) {
+      console.error('openUrl failed', e)
+      window.open(DOCS_URL, '_blank', 'noopener,noreferrer')
+    }
   }
 
   let command = $state('')
@@ -87,13 +100,18 @@
 </script>
 
 <AppShell step={1} title="OPTIONS">
-  <textarea
-    class="input input--mono command-input"
-    bind:value={command}
-    placeholder="--no-playlist -f best -o &quot;%(title)s.%(ext)s&quot;"
-    aria-label="Command"
-    spellcheck="false"
-  ></textarea>
+  <div class="command-wrap">
+    <a class="docs-link" href={DOCS_URL} target="_blank" rel="noreferrer" onclick={openDocs}>
+      <ExternalLink size={11} /> <span>yt-dlp DOCS</span>
+    </a>
+    <textarea
+      class="input input--mono command-input"
+      bind:value={command}
+      placeholder="--no-playlist -f best -o &quot;%(title)s.%(ext)s&quot;"
+      aria-label="Command"
+      spellcheck="false"
+    ></textarea>
+  </div>
 
   {#snippet actions()}
     <button class="btn btn--secondary btn--icon" onclick={() => open(true)} title="Insert" aria-label="Insert">
@@ -188,8 +206,30 @@
 {/if}
 
 <style>
-  .command-input {
+  .command-wrap {
+    display: flex;
+    flex-direction: column;
     height: 100%;
+    min-height: 0;
+    gap: calc(3px * var(--ui-scale));
+  }
+  .docs-link {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    flex: 0 0 auto;
+    gap: calc(4px * var(--ui-scale));
+    color: var(--accent);
+    font-size: calc(10px * var(--ui-scale));
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .docs-link:hover {
+    text-decoration: underline;
+  }
+  .command-input {
+    flex: 1 1 auto;
+    height: auto;
     min-height: 0;
   }
 </style>
