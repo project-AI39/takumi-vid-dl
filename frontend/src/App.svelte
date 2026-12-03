@@ -8,6 +8,8 @@
   let screen = $state<'bootstrap' | 'options' | 'run' | 'execution'>('bootstrap')
   let optionsCommand = $state('')
   let runArgv = $state<string[]>([])
+  let runUrls = $state('')
+  let runOutputFolder = $state('')
 
   onMount(() => {
     const handler = () => {
@@ -21,9 +23,9 @@
 {#if screen === 'bootstrap'}
   <Bootstrap />
 {:else if screen === 'options'}
-  <Options onnext={(cmd: string) => { optionsCommand = cmd; screen = 'run' }} />
+  <Options onnext={(cmd: string) => { optionsCommand = cmd; screen = 'run' }} onback={() => (screen = 'bootstrap')} />
 {:else if screen === 'run'}
-  <Run optionsCommand={optionsCommand} onBack={() => (screen = 'options')} onrun={(argv: string[]) => { runArgv = argv; screen = 'execution' }} />
+  <Run optionsCommand={optionsCommand} onBack={() => (screen = 'options')} onrun={(argv: string[]) => { runArgv = argv; screen = 'execution' }} bind:urls={runUrls} bind:outputFolder={runOutputFolder} />
 {:else}
-  <Execution argv={runArgv} onBack={() => (screen = 'run')} />
+  <Execution argv={runArgv} />
 {/if}

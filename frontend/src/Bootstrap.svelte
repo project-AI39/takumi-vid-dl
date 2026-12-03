@@ -180,7 +180,7 @@
   const progressValue = $derived((completedCount() / STAGES.length) * 100)
 </script>
 
-<main class="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-violet-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 text-foreground">
+<main class="h-screen overflow-hidden flex items-start justify-center p-4 sm:p-6 bg-gradient-to-br from-indigo-50 via-white to-violet-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 text-foreground">
   <div class="mx-auto w-full max-w-none px-4 sm:px-6 lg:px-10 py-6 sm:py-8 flex flex-col gap-6">
     <!-- Header -->
     <header class="flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-indigo-500/10 via-violet-500/10 to-transparent px-6 py-4 ring-1 ring-black/5 dark:ring-white/10">

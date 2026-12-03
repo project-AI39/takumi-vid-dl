@@ -4,9 +4,10 @@
 
   interface Props {
     onnext?: (command: string) => void
+    onback?: () => void
   }
 
-  let { onnext }: Props = $props()
+  let { onnext, onback }: Props = $props()
 
   interface OptionEntry {
     section: string
@@ -94,7 +95,7 @@
         class="w-10 h-8 sm:w-12 sm:h-9 rounded bg-slate-400 text-white font-bold flex items-center justify-center hover:bg-slate-500 disabled:opacity-50 text-sm sm:text-base"
         title="戻る"
         disabled={!bootstrapDone}
-        onclick={() => window.history.back()}
+        onclick={() => { if (onback) onback() }}
       >←</button>
       <button
         class="w-10 h-8 sm:w-12 sm:h-9 rounded bg-blue-600 text-white font-bold flex items-center justify-center hover:bg-blue-700 disabled:opacity-50 text-sm sm:text-base"

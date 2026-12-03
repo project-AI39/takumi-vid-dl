@@ -6,10 +6,9 @@
 
   interface Props {
     argv: string[]
-    onBack: () => void
   }
 
-  let { argv, onBack }: Props = $props()
+  let { argv }: Props = $props()
 
   interface LogLine {
     text: string
@@ -87,7 +86,10 @@
   }
 
   function scrollToTop() {
-    if (viewport) viewport.scrollTop = 0
+    if (viewport) {
+      viewport.scrollTo({ top: 0, behavior: 'smooth' })
+      autoScroll = false
+    }
   }
 
   function scrollToBottom() {
@@ -118,11 +120,7 @@
     {/if}
   </div>
 
-  <div class="flex justify-between items-center">
-    <button
-      class="w-10 h-8 sm:w-12 sm:h-9 rounded bg-slate-400 text-white font-bold flex items-center justify-center hover:bg-slate-500 text-sm sm:text-base"
-      onclick={onBack}
-    >←</button>
+  <div class="flex justify-end items-center gap-2">
     {#if showBackToTop}
       <button
         class="px-3 py-1.5 sm:px-4 sm:py-2 rounded bg-blue-600 text-white text-xs sm:text-sm font-bold hover:bg-blue-700"

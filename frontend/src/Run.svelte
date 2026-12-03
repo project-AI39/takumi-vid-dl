@@ -7,12 +7,13 @@
     optionsCommand: string
     onBack: () => void
     onrun?: (argv: string[]) => void
+    urls?: string
+    outputFolder?: string
   }
 
-  let { optionsCommand, onBack, onrun }: Props = $props()
+  let { optionsCommand, onBack, onrun, urls = $bindable(''), outputFolder = $bindable('') }: Props = $props()
 
-  let outputFolder = $state('')
-  let urls = $state('')
+  // urls and outputFolder are now $bindable props
 
   /// 表示用プレビューとは別に、実行用 argv 配列を組み立てる。
   /// フォルダや URL は 1 トークンとして保持し、再分割しない。
@@ -48,7 +49,7 @@
 </script>
 
 <main class="min-h-screen flex flex-col gap-3 sm:gap-4 p-3 sm:p-4 md:p-6 bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100">
-  <h1 class="text-2xl font-bold">Run</h1>
+  <h1 class="text-2xl font-bold">実行設定</h1>
 
   <!-- 出力フォルダ -->
   <div class="flex flex-col gap-2">
