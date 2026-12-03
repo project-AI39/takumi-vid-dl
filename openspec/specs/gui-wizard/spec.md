@@ -198,7 +198,7 @@ Run ページの URL 入力と出力フォルダは、画面遷移後も保持�
 
 ### Requirement: Bootstrap 画面の SPA 化
 
-Bootstrap ページは画面内に全て収まり、ページ全体のスクロールが発生してはならない (SHALL NOT)。"次へ" ボタンは常に画面内に表示されなければならない (SHALL)。
+Bootstrap ページは画面内に全て収まり、ページ全体のスクロールが発生してはならない (SHALL NOT)。ページに stray text（ファイルパス等）が表示されてはならない (SHALL NOT)。
 
 #### Scenario: 画面内収容
 - **WHEN** Bootstrap ページが表示される
@@ -207,18 +207,12 @@ Bootstrap ページは画面内に全て収まり、ページ全体のスクロ�
 #### Scenario: 次へボタン表示
 - **WHEN** Bootstrap ページが表示される
 - **THEN** "次へ" ボタンが画面内に表示される
+
+#### Scenario: stray text なし
+- **WHEN** Bootstrap ページが表示される
+- **THEN** ファイルパス等の stray text は表示されない
 " path">
-D:\mycode\takumi-vid-dl\openspec\changes\gui-bootstrap-layout-fix\specs\gui-wizard\spec.md
-
-### Requirement: Execution 画面のスクロール操作
-
-Execution ページの "最初に戻る" ボタンは、ログの先頭にスクロールしなければならない (SHALL)。
-
-#### Scenario: 先頭に戻る
-- **WHEN** "最初に戻る" ボタンを押す
-- **THEN** ログの先頭にスクロールする
-" path">
-D:\mycode\takumi-vid-dl\openspec\changes\gui-navigation-and-layout-fix\specs\gui-wizard\spec.md
+D:\mycode\takumi-vid-dl\openspec\changes\gui-bootstrap-stray-text-and-layout-fix\specs\gui-wizard\spec.md
 
 ### Requirement: bootstrap 再実行防止
 
@@ -267,5 +261,3 @@ Bootstrap ページには confetti、fade-in、staggered animation 等の演出�
 #### Scenario: 演出なし
 - **WHEN** Bootstrap ページが表示される
 - **THEN** confetti、fade-in、staggered animation は表示されない
-" path">
-D:\mycode\takumi-vid-dl\openspec\changes\gui-bootstrap-flow-and-scroll-fix\specs\gui-wizard\spec.md

@@ -233,8 +233,13 @@ body {
   }
 	body {
 		@apply bg-background text-foreground;
+    margin: 0;
+    height: 100vh;
+    overflow: hidden;
   }
 	html {
 		@apply font-sans;
+    height: 100%;
+    overflow: hidden;
   }
 }
