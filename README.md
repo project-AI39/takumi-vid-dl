@@ -72,7 +72,7 @@ takumi-vid-dl --encoding cp932 <URL>
 
 ```text
 ================================================================================
-  TAKUMI VID DL  v0.1.0   |   mode: cli   |   started: 2026-12-01 01:52:00
+  TAKUMI VID DL  v0.2.0   |   mode: cli   |   started: 2026-12-01 01:52:00
 ================================================================================
 
 --- [ PREFLIGHT ] --------------------------------------------------------------
@@ -135,7 +135,7 @@ cargo test --workspace
 openspec validate --all --strict
 ```
 
-単一バイナリ `takumi-vid-dl-gui` (GUI/CLI 両モード) が `target/debug/` に出ます。
+単一バイナリ `takumi-vid-dl` (GUI/CLI 両モード) が `target/debug/` に出ます。
 root `Cargo.toml` はビルド成果物を出さない virtual manifest です
 (Rust: `backend/` 単一 package に Tauri バックエンドとコアを統合)。
 
@@ -149,7 +149,7 @@ npx --prefix frontend svelte-check --tsconfig ./tsconfig.app.json
 
 ## GUI (Tauri)
 
-引数なしで `takumi-vid-dl-gui` を起動すると Tauri 2 + Svelte 5 の GUI が開きます。
+引数なしで `takumi-vid-dl` を起動すると Tauri 2 + Svelte 5 の GUI が開きます。
 引数を付けて起動すると CLI モード (ASCII 追記行) で動作します。
 
 Tauri の hook (`beforeDevCommand`/`beforeBuildCommand`) は repo root から
@@ -184,8 +184,8 @@ npm run tauri:dev
 
 ```text
 # GUI モード (引数なし)
-./target/debug/takumi-vid-dl-gui.exe
+./target/debug/takumi-vid-dl.exe
 
 # CLI モード (引数あり)
-./target/debug/takumi-vid-dl-gui.exe --version
+./target/debug/takumi-vid-dl.exe --version
 ```

@@ -3661,8 +3661,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "takumi-vid-dl-gui"
-version = "0.1.0"
+name = "takumi-vid-dl"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "log",
