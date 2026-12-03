@@ -7,11 +7,8 @@
   import { invoke } from '@tauri-apps/api/core'
   import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
-  import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '$lib/components/ui/card'
-  import { Progress } from '$lib/components/ui/progress'
-  import { Badge } from '$lib/components/ui/badge'
-  import { ScrollArea } from '$lib/components/ui/scroll-area'
-  import { Circle, Loader2, Check, X, Minus, Download, Server, Cpu, ShieldCheck } from '@lucide/svelte'
+  import AppShell from '$lib/components/layout/AppShell.svelte'
+  import { ArrowRight, Check, LoaderCircle, Minus, Server, X } from '@lucide/svelte'
 
   let { bootstrapDone = false, onnext }: Props = $props()
 
@@ -47,22 +44,45 @@
     VersionCheck: 'Version check',
   }
 
+  const STAGE_DESCRIPTIONS: Record<string, string> = {
+    OsDetection: 'detect host platform',
+    RuntimeDownload: 'fetch portable Node.js',
+    RuntimeChecksum: 'verify downloaded archive',
+    RuntimeExtract: 'unpack runtime archive',
+    RuntimeInstall: 'place tools in runtime dir',
+    YtdlpDownload: 'fetch yt-dlp binary',
+    YtdlpInstall: 'place binary in runtime dir',
+    VersionCheck: 'verify installed versions',
+  }
+
+  const RUNTIME_KEYS = [
+    'platform',
+    'runtime dir',
+    'yt-dlp dir',
+    'Node.js',
+    'FFmpeg',
+    'ffprobe',
+    'yt-dlp',
+  ]
+
   let stageStatus = $state<Record<string, string>>({})
   let resultRows = $state<{ key: string; value: string }[]>([])
   let error = $state<string | null>(null)
   let finished = $state(false)
-  let finishedAt = $state('')
-  let elapsed = $state(0)
+
+  function markAllDone() {
+    for (const stage of STAGES) stageStatus[stage] = 'success'
+    stageStatus = { ...stageStatus }
+  }
 
   onMount(() => {
     if (bootstrapDone) {
+      markAllDone()
       finished = true
-      finishedAt = new Date().toLocaleString()
       return
     }
 
     const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
-
     let unlisten: (() => void) | null = null
 
     if (isTauri) {
@@ -87,9 +107,7 @@
             } else if (ev.Failed) {
               error = ev.Failed.message
             } else if (ev.Finished) {
-              elapsed = ev.Finished.elapsed
               finished = true
-              finishedAt = new Date().toLocaleString()
             }
           })
           await invoke('bootstrap')
@@ -101,9 +119,9 @@
       })()
     } else {
       setTimeout(() => {
+        markAllDone()
         finished = true
-        finishedAt = new Date().toLocaleString()
-      }, 2000)
+      }, 300)
     }
 
     return () => {
@@ -111,155 +129,166 @@
     }
   })
 
-  function statusIcon(s: string) {
+  function statusLabel(s: string): string {
     switch (s) {
-      case 'running': return Loader2
-      case 'success': return Check
-      case 'failed': return X
+      case 'running': return 'running'
+      case 'success': return 'done'
+      case 'failed': return 'failed'
       case 'skipped':
-      case 'aborted': return Minus
-      default: return Circle
+      case 'aborted': return 'skipped'
+      default: return 'pending'
     }
   }
 
-  function iconClass(s: string): string {
-    switch (s) {
-      case 'running': return 'text-primary'
-      case 'success': return 'text-green-600'
-      case 'failed': return 'text-red-600'
-      case 'skipped':
-      case 'aborted': return 'text-muted-foreground'
-      default: return 'text-muted-foreground/40'
-    }
-  }
-
-  function badgeVariant(s: string): 'default' | 'secondary' | 'destructive' | 'outline' {
-    switch (s) {
-      case 'success': return 'default'
-      case 'failed': return 'destructive'
-      case 'running': return 'default'
-      case 'skipped':
-      case 'aborted': return 'secondary'
-      default: return 'outline'
-    }
-  }
-
-  function completedCount(): number {
-    return STAGES.filter((s) => {
+  const completedCount = $derived(
+    STAGES.filter((s) => {
       const st = stageStatus[s] || 'pending'
       return st !== 'pending' && st !== 'running'
-    }).length
-  }
+    }).length,
+  )
+  const allPassed = $derived(completedCount === STAGES.length && !error)
+  const runtimeKeys = $derived([
+    ...RUNTIME_KEYS,
+    ...resultRows.map((r) => r.key).filter((k) => !RUNTIME_KEYS.includes(k)),
+  ])
+  const runtimeValues = $derived(new Map(resultRows.map((r) => [r.key, r.value])))
+  const runtimeCount = $derived(runtimeKeys.length)
+  const totalSlots = $derived(STAGES.length + runtimeCount)
 
-  const progressValue = $derived((completedCount() / STAGES.length) * 100)
+  let bootLayout: HTMLDivElement | undefined = $state()
+  let rowHeight = $state(40)
+
+  $effect(() => {
+    if (!bootLayout) return
+    const element = bootLayout
+    const measure = () => {
+      rowHeight = element.clientHeight / Math.max(1, totalSlots)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  })
 </script>
 
-<main class="h-screen flex flex-col bg-background text-foreground overflow-hidden">
-  <header class="flex items-center justify-between px-4 py-2 border-b shrink-0">
-    <div class="flex items-center gap-2">
-      <Download class="size-4 text-primary" />
-      <h1 class="text-sm font-semibold">匠 video downloader</h1>
-    </div>
-    <span class="text-xs text-muted-foreground">v0.1.0</span>
-  </header>
-
-  <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-3 gap-3 p-3 overflow-hidden">
-    <div class="lg:col-span-1 flex flex-col gap-2 min-h-0">
-      <Card>
-        <CardContent class="py-2 px-3">
-          <div class="flex items-center justify-between mb-1">
-            <span class="text-xs font-medium">Progress</span>
-            <span class="text-sm font-bold tabular-nums text-primary">{Math.round(progressValue)}%</span>
-          </div>
-          <Progress value={progressValue} max={100} class="h-1.5" />
-          <p class="text-[10px] text-muted-foreground mt-1">{completedCount()} / {STAGES.length} stages</p>
-        </CardContent>
-      </Card>
-
-      {#if resultRows.length > 0}
-        <Card class="flex-1 min-h-0">
-          <CardHeader class="py-1.5 px-3">
-            <div class="flex items-center gap-1.5">
-              <Server class="size-3 text-primary" />
-              <CardTitle class="text-xs">Runtime</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent class="pt-0 px-3 pb-2 min-h-0">
-            <ScrollArea class="h-full">
-              <div class="flex flex-col gap-1">
-                {#each resultRows as row}
-                  <div class="flex items-center justify-between gap-2 rounded bg-muted/40 px-2 py-1">
-                    <span class="text-[10px] font-medium text-muted-foreground shrink-0">{row.key}</span>
-                    <span class="text-[10px] font-mono text-primary truncate">{row.value}</span>
-                  </div>
-                {/each}
-              </div>
-            </ScrollArea>
-          </CardContent>
-        </Card>
-      {/if}
-
-      {#if finished}
-        <Card class="shrink-0">
-          <CardContent class="py-2 px-3 flex items-center justify-center gap-2">
-            {#if error}
-              <X class="size-4 text-red-600" />
-              <span class="text-xs font-bold text-red-600">FAILED</span>
+<AppShell step={0} title="PREFLIGHT">
+  <div class="boot-layout" bind:this={bootLayout} style={`--row-h: ${rowHeight}px`}>
+    <div class="steps" style={`flex: ${STAGES.length} 1 0`}>
+      {#each STAGES as stage, i}
+        {@const st = stageStatus[stage] || 'pending'}
+        <div
+          class="row"
+          class:is-running={st === 'running'}
+          class:is-success={st === 'success'}
+          class:is-failed={st === 'failed'}
+          title={statusLabel(st)}
+        >
+          <span class="row-num">
+            {#if st === 'success'}
+              <Check size={10} strokeWidth={2.6} />
+            {:else if st === 'failed'}
+              <X size={10} strokeWidth={2.6} />
+            {:else if st === 'running'}
+              <LoaderCircle size={10} class="spin" />
+            {:else if st === 'skipped' || st === 'aborted'}
+              <Minus size={10} strokeWidth={2.6} />
             {:else}
-              <Check class="size-4 text-green-600" />
-              <span class="text-xs font-bold text-green-600">READY</span>
+              {i + 1}
             {/if}
-            <span class="text-[10px] text-muted-foreground ml-auto">{(elapsed / 1000).toFixed(1)}s</span>
-          </CardContent>
-        </Card>
-      {:else}
-        <Card class="shrink-0">
-          <CardContent class="py-2 px-3 flex items-center justify-center gap-2">
-            <Cpu class="size-4 text-primary animate-pulse" />
-            <span class="text-xs text-muted-foreground">Bootstrapping…</span>
-          </CardContent>
-        </Card>
-      {/if}
-
-      <div class="shrink-0 flex justify-end">
-        <button
-          class="px-4 py-1.5 rounded bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
-          disabled={!finished || !!error}
-          onclick={() => { if (onnext) onnext() }}
-        >次へ →</button>
-      </div>
+          </span>
+          <span class="row-name">{STAGE_LABELS[stage]}</span>
+          <span class="row-value">{STAGE_DESCRIPTIONS[stage]}</span>
+        </div>
+        {#if st === 'failed' && error}
+          <div class="row-error">↳ {error}</div>
+        {/if}
+      {/each}
     </div>
 
-    <div class="lg:col-span-2 min-h-0">
-      <Card class="h-full">
-        <CardHeader class="py-2 px-3">
-          <div class="flex items-center gap-1.5">
-            <ShieldCheck class="size-3.5 text-primary" />
-            <CardTitle class="text-xs font-medium">Preflight Steps</CardTitle>
-          </div>
-          <CardDescription class="text-[10px]">8 stages · runtime & yt-dlp setup</CardDescription>
-        </CardHeader>
-        <CardContent class="pt-0 px-3 pb-2 min-h-0">
-          <ScrollArea class="h-full">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {#each STAGES as stage}
-                {@const st = stageStatus[stage] || 'pending'}
-                {@const Icon = statusIcon(st)}
-                <div class="flex items-center gap-1.5 rounded border border-border bg-card px-2 py-1">
-                  <Icon class="size-3 shrink-0 {iconClass(st)}" />
-                  <div class="flex-1 min-w-0">
-                    <div class="text-[11px] font-medium truncate">{STAGE_LABELS[stage]}</div>
-                  </div>
-                  <Badge variant={badgeVariant(st)} class="text-[8px] px-1 py-0">{st.toUpperCase()}</Badge>
-                </div>
-                {#if st === 'failed' && error}
-                  <div class="sm:col-span-2 text-[10px] text-red-600 ml-1">↳ {error}</div>
-                {/if}
-              {/each}
-            </div>
-          </ScrollArea>
-        </CardContent>
-      </Card>
+    <div class="divider"></div>
+    <div class="runtime-rows" style={`flex: ${runtimeCount} 1 0`}>
+      {#each runtimeKeys as key}
+        <div class="row">
+          <span class="row-icon"><Server size={12} /></span>
+          <span class="row-name">{key}</span>
+          <span class="row-value mono">{runtimeValues.get(key) || '…'}</span>
+        </div>
+      {/each}
     </div>
   </div>
-</main>
+
+  {#snippet actions()}
+    <button
+      class="btn btn--primary btn--icon"
+      disabled={!finished || !!error}
+      onclick={() => onnext?.()}
+      aria-label="Next"
+      title="Next"
+    >
+      <ArrowRight size={12} />
+    </button>
+  {/snippet}
+</AppShell>
+
+<style>
+  .boot-layout {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .steps {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .boot-layout .row,
+  .boot-layout .runtime-rows .row {
+    display: grid;
+    grid-template-columns: calc(18px * var(--ui-scale)) minmax(0, 1fr) minmax(0, 1.3fr);
+    align-items: center;
+    gap: calc(8px * var(--ui-scale));
+    min-height: 0;
+    padding: 0 calc(4px * var(--ui-scale));
+  }
+  .boot-layout .runtime-rows .row {
+    flex: 1 1 0;
+  }
+  .boot-layout .runtime-rows {
+    overflow: hidden;
+  }
+  .steps .row {
+    position: relative;
+    flex: 1 1 0;
+    border-radius: calc(3px * var(--ui-scale));
+  }
+  .steps .row.is-success {
+    background: linear-gradient(90deg, var(--success-soft), transparent 70%);
+  }
+  .steps .row.is-running {
+    background: linear-gradient(90deg, var(--accent-soft), transparent 70%);
+  }
+  .steps .row.is-failed {
+    background: linear-gradient(90deg, var(--danger-soft), transparent 70%);
+  }
+  .row-name {
+    min-width: 0;
+    font-size: min(calc(11px * var(--ui-scale)), calc(var(--row-h) * 0.34));
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row-value {
+    min-width: 0;
+    color: var(--muted);
+    font-size: min(calc(10px * var(--ui-scale)), calc(var(--row-h) * 0.3));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row-value.mono {
+    font-family: var(--mono);
+    color: var(--accent);
+  }
+</style>

@@ -1,11 +1,9 @@
 <script lang="ts">
-  import { Button } from '$lib/components/ui/button'
   import { invoke } from '@tauri-apps/api/core'
   import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
-  import { Card, CardHeader, CardTitle, CardContent } from '$lib/components/ui/card'
-  import { Badge } from '$lib/components/ui/badge'
-  import { ScrollArea } from '$lib/components/ui/scroll-area'
+  import AppShell from '$lib/components/layout/AppShell.svelte'
+  import { ArrowDown, ArrowLeft, Check, LoaderCircle } from '@lucide/svelte'
 
   interface Props {
     argv: string[]
@@ -69,6 +67,7 @@
           showBackToTop = true
         }
       }, 500)
+      return () => clearInterval(interval)
     }
 
     return () => {
@@ -79,11 +78,7 @@
   function handleScroll() {
     if (!viewport) return
     const { scrollTop, scrollHeight, clientHeight } = viewport
-    if (scrollTop + clientHeight < scrollHeight - 10) {
-      autoScroll = false
-    } else {
-      autoScroll = true
-    }
+    autoScroll = scrollTop + clientHeight >= scrollHeight - 10
   }
 
   function scrollToBottom() {
@@ -92,44 +87,89 @@
   }
 </script>
 
-<main class="h-screen flex flex-col bg-background text-foreground overflow-hidden">
-  <header class="flex items-center justify-between px-4 py-2 border-b shrink-0">
-    <div class="flex items-center gap-2">
-      <h1 class="text-sm font-semibold">Execution Log</h1>
+<AppShell step={3} title="DOWNLOAD">
+  <div class="terminal-frame">
+    <div class="terminal-bar">
+      <span class="terminal-dots" aria-hidden="true">
+        <span class="terminal-dot"></span>
+        <span class="terminal-dot"></span>
+        <span class="terminal-dot"></span>
+      </span>
+      <span class="terminal-status" aria-label={showBackToTop ? 'done' : 'running'}>
+        {#if showBackToTop}
+          <Check size={11} />
+        {:else}
+          <LoaderCircle size={11} class="spin" />
+        {/if}
+      </span>
     </div>
-    <label class="flex items-center gap-2 text-xs text-muted-foreground">
-      <input type="checkbox" bind:checked={autoScroll} class="rounded" />
-      常に最新行を表示
-    </label>
-  </header>
-
-  <div class="flex-1 min-h-0 p-3">
-    <Card class="h-full">
-      <CardContent class="p-0 h-full">
-        <div
-          class="h-full overflow-y-auto bg-muted rounded-md p-3 font-mono text-xs text-foreground"
-          bind:this={viewport}
-          onscroll={handleScroll}
-        >
-          {#each logs as log}
-            <div class={log.stderr ? 'text-red-600' : 'text-foreground'}>{log.text}</div>
-          {/each}
-          {#if logs.length === 0}
-            <div class="text-muted-foreground">ログ待機中...</div>
-          {/if}
+    <div class="terminal win-scroll" bind:this={viewport} onscroll={handleScroll}>
+      {#each logs as log, i}
+        <div class="terminal-line" class:is-stderr={log.stderr}>
+          <span class="terminal-line-no">{String(i + 1).padStart(3, ' ')}</span>
+          <span class="terminal-line-text">{log.text}</span>
         </div>
-      </CardContent>
-    </Card>
+      {:else}
+        <div class="terminal-empty">...</div>
+      {/each}
+    </div>
   </div>
 
-  <footer class="shrink-0 flex justify-end gap-2 px-4 py-2 border-t">
-    {#if showBackToTop}
-      <Button size="sm" onclick={onBack}>コマンド画面に戻る</Button>
-    {/if}
-    {#if !autoScroll}
-      <Button size="sm" variant="secondary" onclick={scrollToBottom}>↓ 最新へ</Button>
-    {/if}
-  </footer>
-</main>
-" path">
-D:\mycode\takumi-vid-dl\frontend\src\Execution.svelte
+  {#snippet actions()}
+    <label class="switch" title="Auto scroll" aria-label="Auto scroll">
+      <input
+        type="checkbox"
+        checked={autoScroll}
+        onchange={(e) => {
+          autoScroll = e.currentTarget.checked
+          if (autoScroll) scrollToBottom()
+        }}
+      />
+      <span class="switch-track" aria-hidden="true"></span>
+      <ArrowDown size={11} aria-hidden="true" />
+    </label>
+    <button class="btn btn--primary btn--icon" disabled={!showBackToTop} onclick={onBack} title="Back" aria-label="Back">
+      <ArrowLeft size={12} />
+    </button>
+  {/snippet}
+</AppShell>
+
+<style>
+  .terminal-frame {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    border: 1px solid #3b3b3b;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .terminal-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 0 0 auto;
+    padding: calc(4px * var(--ui-scale)) calc(8px * var(--ui-scale));
+    background: #2d2d2d;
+    border-bottom: 1px solid #3b3b3b;
+  }
+  .terminal-dots {
+    display: flex;
+    gap: calc(4px * var(--ui-scale));
+  }
+  .terminal-dot {
+    width: calc(8px * var(--ui-scale));
+    height: calc(8px * var(--ui-scale));
+    border-radius: 50%;
+    background: #5a5a5a;
+  }
+  .terminal-status {
+    display: grid;
+    place-items: center;
+    color: #d6d6d6;
+  }
+  .terminal-frame .terminal {
+    flex: 1 1 auto;
+    height: auto;
+  }
+</style>

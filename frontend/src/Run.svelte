@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Button } from '$lib/components/ui/button'
   import { invoke } from '@tauri-apps/api/core'
-  import { onMount } from 'svelte'
+  import AppShell from '$lib/components/layout/AppShell.svelte'
+  import { ArrowLeft, Folder, FolderOpen, Link, Play, Terminal } from '@lucide/svelte'
 
   interface Props {
     optionsCommand: string
@@ -13,82 +13,204 @@
 
   let { optionsCommand, onBack, onrun, urls = $bindable(''), outputFolder = $bindable('') }: Props = $props()
 
+  /** Quote-aware tokenization so preview and execution share the same argv. */
+  function tokenize(text: string): string[] {
+    const tokens: string[] = []
+    let current = ''
+    let quote: '"' | "'" | null = null
+    for (const ch of text) {
+      if (quote) {
+        if (ch === quote) quote = null
+        else current += ch
+      } else if (ch === '"' || ch === "'") {
+        quote = ch
+      } else if (/\s/.test(ch)) {
+        if (current) {
+          tokens.push(current)
+          current = ''
+        }
+      } else {
+        current += ch
+      }
+    }
+    if (current) tokens.push(current)
+    return tokens
+  }
+
   function buildArgv(): string[] {
-    const optionsTokens = optionsCommand.split(/\s+/).filter(Boolean)
     const urlLines = urls
       .split(/\n/)
       .map((line) => line.trim())
       .filter(Boolean)
     return [
-      ...optionsTokens,
-      ...(outputFolder ? ['--output-dir', outputFolder] : []),
+      ...tokenize(optionsCommand),
+      ...(outputFolder ? ['--paths', outputFolder] : []),
       ...urlLines,
     ]
+  }
+
+  /** A directly edited command already contains the executable and the defaults. */
+  function finalArgv(): string[] {
+    if (!commandEdited) return buildArgv()
+    const tokens = tokenize(commandText)
+    const first = tokens[0] ?? ''
+    return /yt-dlp(?:_arm64)?(?:\.exe)?$/i.test(first) ? tokens.slice(1) : tokens
   }
 
   async function selectFolder() {
     try {
       const folder = await invoke<string | null>('select_folder')
-      if (folder) {
-        outputFolder = folder
-      }
+      if (folder) outputFolder = folder
     } catch (e) {
       console.error('select_folder failed', e)
     }
   }
 
-  const commandPreview = $derived(
-    [optionsCommand, outputFolder ? `--output-dir "${outputFolder}"` : '', urls]
-      .filter(Boolean)
-      .join(' ')
-  )
+  const urlCount = $derived(urls.split('\n').map((l) => l.trim()).filter(Boolean).length)
+  let commandText = $state('')
+  let commandEdited = $state(false)
+
+  function localPreview(argv: string[]): string {
+    const has = (flag: string) => argv.some((a) => a === flag || a.startsWith(`${flag}=`))
+    const parts = ['yt-dlp']
+    if (!has('--js-runtimes') && !argv.includes('--no-js-runtimes')) {
+      parts.push('--js-runtimes', 'node:<exe-dir>/.takumi-vid-dl/runtime/node')
+    }
+    if (!has('--ffmpeg-location')) {
+      parts.push('--ffmpeg-location', '<exe-dir>/.takumi-vid-dl/runtime/ffmpeg')
+    }
+    if (!has('--encoding')) parts.push('--encoding', 'utf-8')
+    parts.push(...argv)
+    return parts.join(' ')
+  }
+
+  $effect(() => {
+    const argv = buildArgv()
+    commandEdited = false
+    const timer = setTimeout(async () => {
+      const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+      let text: string
+      if (isTauri) {
+        try {
+          text = await invoke<string>('preview_ytdlp_command', { argv })
+        } catch (e) {
+          console.error('preview_ytdlp_command failed', e)
+          text = localPreview(argv)
+        }
+      } else {
+        text = localPreview(argv)
+      }
+      if (!commandEdited) commandText = text
+    }, 100)
+    return () => clearTimeout(timer)
+  })
 </script>
 
-<main class="h-screen flex flex-col bg-background text-foreground overflow-hidden">
-  <header class="flex items-center justify-between px-4 py-2 border-b shrink-0">
-    <div class="flex items-center gap-2">
-      <h1 class="text-sm font-semibold">実行設定</h1>
-    </div>
-    <Button variant="ghost" size="sm" onclick={onBack}>← 戻る</Button>
-  </header>
-
-  <div class="flex-1 min-h-0 flex flex-col gap-3 p-3">
-    <!-- 出力フォルダ -->
-    <div class="flex flex-col gap-1.5 shrink-0">
-      <label class="text-xs font-medium" for="output-folder">出力フォルダ</label>
-      <div class="flex gap-2">
+<AppShell step={2} title="URLs">
+  <div class="rows run-rows">
+    <div class="row out-row">
+      <span class="row-icon"><Folder size={12} /></span>
+      <div class="input-action">
         <input
           id="output-folder"
-          class="flex-1 border border-border rounded px-3 py-1.5 text-xs font-mono bg-card text-foreground"
+          class="input input--mono"
           bind:value={outputFolder}
-          placeholder="C:\output"
+          placeholder="C: /path/to/output/folder"
+          aria-label="Output folder"
         />
-        <Button variant="outline" size="sm" onclick={selectFolder}>📁</Button>
+        <button class="btn btn--primary btn--icon browse" onclick={selectFolder} title="Select folder" aria-label="Select folder">
+          <FolderOpen size={13} />
+        </button>
       </div>
     </div>
 
-    <!-- URL 入力 -->
-    <div class="flex flex-col gap-1.5 flex-1 min-h-0">
-      <label class="text-xs font-medium" for="urls">URLs (1行1URL)</label>
+    <div class="row urls-row">
+      <span class="row-icon">
+        <Link size={12} />
+        <span class="row-count">{urlCount}</span>
+      </span>
       <textarea
         id="urls"
-        class="flex-1 w-full min-h-0 bg-card border border-border rounded-md p-2 font-mono text-xs text-foreground resize-none outline-none focus:ring-1 focus:ring-primary"
+        class="input input--mono"
         bind:value={urls}
-        placeholder="https://www.youtube.com/watch?v=..."
+        placeholder={'https://path/to/video1\nhttps://path/to/video2\nhttps://path/to/video3'}
+        aria-label="URLs"
+        spellcheck="false"
       ></textarea>
     </div>
 
-    <!-- コマンドプレビュー -->
-    <div class="flex flex-col gap-1.5 shrink-0">
-      <span class="text-xs font-medium">実行コマンド</span>
-      <pre class="bg-muted rounded p-2 text-xs font-mono whitespace-pre-wrap break-all min-h-[2rem] max-h-[4rem] overflow-y-auto">{commandPreview || '(コマンドがここに表示されます)'}</pre>
-    </div>
-
-    <!-- 実行ボタン -->
-    <div class="flex justify-end shrink-0">
-      <Button onclick={() => { if (onrun) onrun(buildArgv()) }}>▶ 実行</Button>
+    <div class="row cmd-row">
+      <span class="row-icon"><Terminal size={12} /></span>
+      <textarea
+        class="code code-input"
+        bind:value={commandText}
+        oninput={() => (commandEdited = true)}
+        aria-label="Command"
+        spellcheck="false"
+      ></textarea>
     </div>
   </div>
-</main>
-" path">
-D:\mycode\takumi-vid-dl\frontend\src\Run.svelte
+
+  {#snippet actions()}
+    <button class="btn btn--secondary btn--icon" onclick={onBack} title="Back" aria-label="Back">
+      <ArrowLeft size={12} />
+    </button>
+    <button class="btn btn--primary btn--icon" onclick={() => onrun?.(finalArgv())} title="Run" aria-label="Run">
+      <Play size={11} />
+    </button>
+  {/snippet}
+</AppShell>
+
+<style>
+  .run-rows {
+    display: grid;
+    grid-template-rows: auto minmax(0, 2fr) minmax(0, 1fr);
+    gap: calc(4px * var(--ui-scale));
+  }
+  .run-rows .row {
+    display: grid;
+    grid-template-columns: calc(18px * var(--ui-scale)) minmax(0, 1fr);
+    align-items: center;
+    gap: calc(8px * var(--ui-scale));
+    min-height: 0;
+    padding: 0;
+  }
+  .input-action {
+    position: relative;
+    min-width: 0;
+    height: 100%;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .input-action .input {
+    height: 100%;
+    padding-right: calc(30px * var(--ui-scale));
+  }
+  .input-action .browse {
+    position: absolute;
+    right: 0;
+    top: 0;
+    height: 100%;
+    border-radius: 0 2px 2px 0;
+  }
+  .urls-row,
+  .cmd-row {
+    align-items: stretch;
+  }
+  .urls-row .row-icon,
+  .cmd-row .row-icon {
+    align-self: start;
+    margin-top: 4px;
+  }
+  .urls-row .input,
+  .cmd-row .code-input {
+    height: 100%;
+    min-height: 0;
+  }
+  .cmd-row .code-input {
+    max-height: none;
+  }
+  .out-row {
+    align-items: stretch;
+  }
+</style>
