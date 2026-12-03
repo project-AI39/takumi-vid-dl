@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, ensure};
 
@@ -72,12 +71,71 @@ fn probe_writable(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn run_id() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_nanos())
-        .unwrap_or(0);
-    format!("run-{}-{}", std::process::id(), nanos)
+/// 実行中プロセスの存在確認。同時起動した他プロセスの一時領域は削除しない。
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    unsafe {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn OpenProcess(
+                desired_access: u32,
+                inherit_handle: i32,
+                process_id: u32,
+            ) -> *mut std::ffi::c_void;
+            fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+        }
+        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let _ = CloseHandle(handle);
+        true
+    }
+}
+
+#[cfg(unix)]
+fn process_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .arg("-0")
+        .arg(pid.to_string())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+/// 終了済みプロセスが残した `run-*` だけを片付ける。
+/// 名前は現行の `run-<pid>` と旧形式の `run-<pid>-<nanos>` の両方に対応する。
+fn remove_stale_runs(temp_root: &Path) {
+    let Ok(entries) = std::fs::read_dir(temp_root) else {
+        return;
+    };
+    let current = std::process::id();
+    for entry in entries.flatten() {
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let Some(id) = name.strip_prefix("run-") else {
+            continue;
+        };
+        let Some(pid) = id
+            .split('-')
+            .next()
+            .and_then(|part| part.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if pid == current || process_alive(pid) {
+            continue;
+        }
+        let path = entry.path();
+        let removed = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        // 削除できないものは次の起動に委ねる。
+        let _ = removed;
+    }
 }
 
 fn move_entry(source: &Path, destination: &Path) -> Result<()> {
@@ -186,10 +244,9 @@ pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
     probe_writable(&temp_root)?;
     migrate_legacy(root, &runtime_root)?;
 
-    let run_temp_root = temp_root.join(run_id());
-    std::fs::create_dir_all(&run_temp_root)
-        .with_context(|| format!("cannot create run directory: {}", run_temp_root.display()))?;
-    probe_writable(&run_temp_root)?;
+    remove_stale_runs(&temp_root);
+    // 実行用の一時ディレクトリは必要になった時点で作る（resolve_workspace では作らない）。
+    let run_temp_root = temp_root.join(format!("run-{}", std::process::id()));
 
     let state_path = app_root.join("bootstrap-state.json");
     if state_path.exists() {
@@ -208,4 +265,17 @@ pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
         temp_root,
         run_temp_root,
     })
+}
+
+impl Workspace {
+    /// 一時ディレクトリを実際に使う直前に作成する。
+    pub fn ensure_run_temp(&self) -> Result<()> {
+        std::fs::create_dir_all(&self.run_temp_root).with_context(|| {
+            format!(
+                "cannot create run directory: {}",
+                self.run_temp_root.display()
+            )
+        })?;
+        probe_writable(&self.run_temp_root)
+    }
 }

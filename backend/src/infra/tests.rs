@@ -290,7 +290,34 @@ mod workspace_tests {
             workspace.run_temp_root.parent(),
             Some(workspace.temp_root.as_path())
         );
+        assert_eq!(
+            workspace.run_temp_root,
+            workspace
+                .temp_root
+                .join(format!("run-{}", std::process::id()))
+        );
+        assert!(!workspace.run_temp_root.exists());
+        workspace.ensure_run_temp().expect("run directory");
         assert!(workspace.run_temp_root.is_dir());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn discover_removes_stale_run_dirs_only() {
+        let root = temp_root("stale-runs");
+        let workspace = discover(&root, Platform::WindowsX64).expect("workspace should succeed");
+        let stale = workspace.temp_root.join("run-4294967294");
+        let legacy = workspace.temp_root.join("run-4294967293-123456789");
+        let live = workspace
+            .temp_root
+            .join(format!("run-{}", std::process::id()));
+        for dir in [&stale, &legacy, &live] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let _ = discover(&root, Platform::WindowsX64).expect("workspace should succeed");
+        assert!(!stale.exists());
+        assert!(!legacy.exists());
+        assert!(live.exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

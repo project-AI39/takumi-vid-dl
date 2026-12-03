@@ -57,6 +57,7 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
     let started = Instant::now();
     let now = OffsetDateTime::now_utc();
     let plan = BootstrapPlan::compute(&state, now);
+    workspace.ensure_run_temp()?;
     let mut ctx = BootstrapContext::new(state, workspace, client, plan, now);
 
     let outcome = async {

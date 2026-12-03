@@ -76,6 +76,7 @@ pub fn install_from_file(
 
     let directory = &workspace.paths.ytdlp_dir;
     std::fs::create_dir_all(directory)?;
+    std::fs::create_dir_all(&workspace.run_temp_root)?;
     let temporary = workspace.run_temp_root.join(format!("{asset_name}.tmp"));
     std::fs::write(&temporary, bytes)?;
     let destination = directory.join(asset_name);
