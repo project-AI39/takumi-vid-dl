@@ -5,6 +5,9 @@
 use std::path::Path;
 use std::process::Command;
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
 use anyhow::{Context, Result};
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
@@ -94,7 +97,10 @@ pub fn parse_help(text: &str) -> Vec<OptionEntry> {
 
 /// bootstrap 済みの yt-dlp から --help を取得する。
 pub fn fetch_help(path: &Path) -> Result<String> {
-    let output = Command::new(path)
+    let mut cmd = Command::new(path);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let output = cmd
         .arg("--help")
         .output()
         .with_context(|| format!("cannot run --help: {}", path.display()))?;

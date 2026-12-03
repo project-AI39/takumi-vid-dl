@@ -1,5 +1,10 @@
 target/
+target.old/
+target.zzz/
+target*/
 *.log
 .DS_Store
 Thumbs.db
 docs/yt-dlp_README.md
+" path">
+D:\mycode\takumi-vid-dl\.gitignore

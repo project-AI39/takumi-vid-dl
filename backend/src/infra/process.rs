@@ -11,7 +11,10 @@ use crate::core::output::LineSink;
 use crate::core::versions::{Tool, VersionLine, process_output, tool_paths};
 
 async fn run_version(tool: Tool, path: &Path) -> Result<String> {
-    let output = Command::new(path)
+    let mut cmd = Command::new(path);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let output = cmd
         .args(tool.args())
         .output()
         .await
@@ -92,7 +95,10 @@ pub async fn run_ytdlp(
     path_env: &OsStr,
     sink: &dyn LineSink,
 ) -> Result<std::process::ExitStatus> {
-    let mut child = Command::new(path)
+    let mut cmd = Command::new(path);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    let mut child = cmd
         .args(argv)
         .env("PATH", path_env)
         .stdout(Stdio::piped())
