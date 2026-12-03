@@ -13,10 +13,6 @@
 
   let { optionsCommand, onBack, onrun, urls = $bindable(''), outputFolder = $bindable('') }: Props = $props()
 
-  // urls and outputFolder are now $bindable props
-
-  /// 表示用プレビューとは別に、実行用 argv 配列を組み立てる。
-  /// フォルダや URL は 1 トークンとして保持し、再分割しない。
   function buildArgv(): string[] {
     const optionsTokens = optionsCommand.split(/\s+/).filter(Boolean)
     const urlLines = urls
@@ -48,43 +44,51 @@
   )
 </script>
 
-<main class="min-h-screen flex flex-col gap-3 sm:gap-4 p-3 sm:p-4 md:p-6 bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100">
-  <h1 class="text-2xl font-bold">実行設定</h1>
+<main class="h-screen flex flex-col bg-background text-foreground overflow-hidden">
+  <header class="flex items-center justify-between px-4 py-2 border-b shrink-0">
+    <div class="flex items-center gap-2">
+      <h1 class="text-sm font-semibold">実行設定</h1>
+    </div>
+    <Button variant="ghost" size="sm" onclick={onBack}>← 戻る</Button>
+  </header>
 
-  <!-- 出力フォルダ -->
-  <div class="flex flex-col gap-2">
-    <label class="text-sm font-medium" for="output-folder">出力フォルダ</label>
-    <div class="flex gap-2">
-      <input
-        id="output-folder"
-        class="flex-1 border rounded px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800"
-        bind:value={outputFolder}
-        placeholder="C:\output"
-      />
-      <Button variant="outline" onclick={selectFolder}>📁</Button>
+  <div class="flex-1 min-h-0 flex flex-col gap-3 p-3">
+    <!-- 出力フォルダ -->
+    <div class="flex flex-col gap-1.5 shrink-0">
+      <label class="text-xs font-medium" for="output-folder">出力フォルダ</label>
+      <div class="flex gap-2">
+        <input
+          id="output-folder"
+          class="flex-1 border border-border rounded px-3 py-1.5 text-xs font-mono bg-card text-foreground"
+          bind:value={outputFolder}
+          placeholder="C:\output"
+        />
+        <Button variant="outline" size="sm" onclick={selectFolder}>📁</Button>
+      </div>
+    </div>
+
+    <!-- URL 入力 -->
+    <div class="flex flex-col gap-1.5 flex-1 min-h-0">
+      <label class="text-xs font-medium" for="urls">URLs (1行1URL)</label>
+      <textarea
+        id="urls"
+        class="flex-1 w-full min-h-0 bg-card border border-border rounded-md p-2 font-mono text-xs text-foreground resize-none outline-none focus:ring-1 focus:ring-primary"
+        bind:value={urls}
+        placeholder="https://www.youtube.com/watch?v=..."
+      ></textarea>
+    </div>
+
+    <!-- コマンドプレビュー -->
+    <div class="flex flex-col gap-1.5 shrink-0">
+      <span class="text-xs font-medium">実行コマンド</span>
+      <pre class="bg-muted rounded p-2 text-xs font-mono whitespace-pre-wrap break-all min-h-[2rem] max-h-[4rem] overflow-y-auto">{commandPreview || '(コマンドがここに表示されます)'}</pre>
+    </div>
+
+    <!-- 実行ボタン -->
+    <div class="flex justify-end shrink-0">
+      <Button onclick={() => { if (onrun) onrun(buildArgv()) }}>▶ 実行</Button>
     </div>
   </div>
-
-  <!-- URL 入力 -->
-  <div class="flex flex-col gap-2 flex-1 min-h-0">
-    <label class="text-sm font-medium" for="urls">URLs (1行1URL)</label>
-    <textarea
-      id="urls"
-      class="flex-1 w-full min-h-[6rem] bg-white/70 dark:bg-slate-800/70 border border-slate-300 dark:border-slate-600 rounded-md p-2.5 font-mono text-xs sm:text-sm resize-none outline-none"
-      bind:value={urls}
-      placeholder="https://www.youtube.com/watch?v=..."
-    ></textarea>
-  </div>
-
-  <!-- コマンドプレビュー -->
-  <div class="flex flex-col gap-2">
-    <span class="text-sm font-medium">実行コマンド</span>
-    <pre class="bg-slate-200 dark:bg-slate-800 rounded p-3 text-xs sm:text-sm font-mono whitespace-pre-wrap break-all min-h-[3rem]">{commandPreview || '(コマンドがここに表示されます)'}</pre>
-  </div>
-
-  <!-- ナビゲーション -->
-  <div class="flex justify-between items-center">
-    <Button variant="secondary" onclick={onBack}>←</Button>
-    <Button onclick={() => { if (onrun) onrun(buildArgv()) }}>▶ Run</Button>
-  </div>
 </main>
+" path">
+D:\mycode\takumi-vid-dl\frontend\src\Run.svelte

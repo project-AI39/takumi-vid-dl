@@ -3,6 +3,9 @@
   import { invoke } from '@tauri-apps/api/core'
   import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
+  import { Card, CardHeader, CardTitle, CardContent } from '$lib/components/ui/card'
+  import { Badge } from '$lib/components/ui/badge'
+  import { ScrollArea } from '$lib/components/ui/scroll-area'
 
   interface Props {
     argv: string[]
@@ -36,7 +39,6 @@
               })
             }
           })
-          // run_ytdlp を実行
           await invoke('run_ytdlp', { argv })
           showBackToTop = true
         } catch (err) {
@@ -45,7 +47,6 @@
         }
       })()
     } else {
-      // ブラウザ用モックログ
       const mockLines = [
         '2026.12.02.154008',
         '[youtube] VIDEO_ID: Downloading webpage',
@@ -78,18 +79,10 @@
   function handleScroll() {
     if (!viewport) return
     const { scrollTop, scrollHeight, clientHeight } = viewport
-    // ユーザーが手動でスクロールしたら autoScroll を off
     if (scrollTop + clientHeight < scrollHeight - 10) {
       autoScroll = false
     } else {
       autoScroll = true
-    }
-  }
-
-  function scrollToTop() {
-    if (viewport) {
-      viewport.scrollTo({ top: 0, behavior: 'smooth' })
-      autoScroll = false
     }
   }
 
@@ -99,40 +92,44 @@
   }
 </script>
 
-<main class="min-h-screen flex flex-col gap-3 sm:gap-4 p-3 sm:p-4 md:p-6 bg-slate-100 dark:bg-slate-900 text-slate-800 dark:text-slate-100">
-  <div class="flex justify-between items-center">
-    <h1 class="text-xl sm:text-2xl font-bold">Execution Log</h1>
-    <label class="flex items-center gap-2 text-xs sm:text-sm">
+<main class="h-screen flex flex-col bg-background text-foreground overflow-hidden">
+  <header class="flex items-center justify-between px-4 py-2 border-b shrink-0">
+    <div class="flex items-center gap-2">
+      <h1 class="text-sm font-semibold">Execution Log</h1>
+    </div>
+    <label class="flex items-center gap-2 text-xs text-muted-foreground">
       <input type="checkbox" bind:checked={autoScroll} class="rounded" />
       常に最新行を表示
     </label>
+  </header>
+
+  <div class="flex-1 min-h-0 p-3">
+    <Card class="h-full">
+      <CardContent class="p-0 h-full">
+        <div
+          class="h-full overflow-y-auto bg-muted rounded-md p-3 font-mono text-xs text-foreground"
+          bind:this={viewport}
+          onscroll={handleScroll}
+        >
+          {#each logs as log}
+            <div class={log.stderr ? 'text-red-600' : 'text-foreground'}>{log.text}</div>
+          {/each}
+          {#if logs.length === 0}
+            <div class="text-muted-foreground">ログ待機中...</div>
+          {/if}
+        </div>
+      </CardContent>
+    </Card>
   </div>
 
-  <div
-    class="flex-1 min-h-0 overflow-y-auto bg-slate-900 text-slate-100 rounded-lg p-3 font-mono text-xs sm:text-sm"
-    bind:this={viewport}
-    onscroll={handleScroll}
-  >
-    {#each logs as log}
-      <div class={log.stderr ? 'text-red-400' : 'text-slate-100'}>{log.text}</div>
-    {/each}
-    {#if logs.length === 0}
-      <div class="text-slate-500">ログ待機中...</div>
-    {/if}
-  </div>
-
-  <div class="flex justify-end items-center gap-2">
+  <footer class="shrink-0 flex justify-end gap-2 px-4 py-2 border-t">
     {#if showBackToTop}
-      <button
-        class="px-3 py-1.5 sm:px-4 sm:py-2 rounded bg-blue-600 text-white text-xs sm:text-sm font-bold hover:bg-blue-700"
-        onclick={onBack}
-      >コマンド画面に戻る</button>
+      <Button size="sm" onclick={onBack}>コマンド画面に戻る</Button>
     {/if}
     {#if !autoScroll}
-      <button
-        class="px-3 py-1.5 sm:px-4 sm:py-2 rounded bg-green-600 text-white text-xs sm:text-sm font-bold hover:bg-green-700"
-        onclick={scrollToBottom}
-      >↓ 最新へ</button>
+      <Button size="sm" variant="secondary" onclick={scrollToBottom}>↓ 最新へ</Button>
     {/if}
-  </div>
+  </footer>
 </main>
+" path">
+D:\mycode\takumi-vid-dl\frontend\src\Execution.svelte
