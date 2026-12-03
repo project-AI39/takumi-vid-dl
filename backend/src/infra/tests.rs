@@ -11,7 +11,7 @@ use crate::infra::http::{
     FetchError, client, download_bytes, download_to_file, fetch_with_retry, is_retryable,
 };
 use crate::infra::install::{extract_runtime, install_atomic};
-use crate::infra::workspace::discover;
+use crate::infra::workspace::{discover, task_temp_dir};
 mod http_tests {
 
     use super::*;
@@ -296,9 +296,17 @@ mod workspace_tests {
                 .temp_root
                 .join(format!("run-{}", std::process::id()))
         );
+        assert_eq!(
+            workspace.task_temp_root,
+            task_temp_dir(&workspace.temp_root)
+        );
         assert!(!workspace.run_temp_root.exists());
         workspace.ensure_run_temp().expect("run directory");
         assert!(workspace.run_temp_root.is_dir());
+        workspace.prepare_task_temp().expect("task directory");
+        assert!(workspace.task_temp_root.is_dir());
+        workspace.clear_task_temp();
+        assert!(!workspace.task_temp_root.exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -308,16 +316,20 @@ mod workspace_tests {
         let workspace = discover(&root, Platform::WindowsX64).expect("workspace should succeed");
         let stale = workspace.temp_root.join("run-4294967294");
         let legacy = workspace.temp_root.join("run-4294967293-123456789");
+        let stale_task = workspace.temp_root.join("task-4294967294");
         let live = workspace
             .temp_root
             .join(format!("run-{}", std::process::id()));
-        for dir in [&stale, &legacy, &live] {
+        let live_task = task_temp_dir(&workspace.temp_root);
+        for dir in [&stale, &legacy, &stale_task, &live, &live_task] {
             std::fs::create_dir_all(dir).unwrap();
         }
         let _ = discover(&root, Platform::WindowsX64).expect("workspace should succeed");
         assert!(!stale.exists());
         assert!(!legacy.exists());
+        assert!(!stale_task.exists());
         assert!(live.exists());
+        assert!(live_task.exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

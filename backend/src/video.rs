@@ -235,9 +235,12 @@ pub async fn execute(
         "yt-dlp が配置されていません: {}",
         path.display()
     );
-    let argv = ytdlp_argv(request, &workspace.paths, &workspace.temp_root);
+    workspace.prepare_task_temp()?;
+    let argv = ytdlp_argv(request, &workspace.paths, &workspace.task_temp_root);
     let path_env = process::yt_dlp_path_env(&workspace.paths)?;
-    process::run_ytdlp(&path, &argv, &path_env, lines).await
+    let result = process::run_ytdlp(&path, &argv, &path_env, lines).await;
+    workspace.clear_task_temp();
+    result
 }
 
 #[cfg(test)]

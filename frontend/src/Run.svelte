@@ -85,7 +85,7 @@
       if (a === '--paths' || a === '-P') return (argv[i + 1] ?? '').includes('temp:')
       return a.startsWith('-P') && !a.startsWith('--') && a.slice(2).includes('temp:')
     })
-    if (wantsTempPaths) parts.push('--paths', 'temp:<exe-dir>/.takumi-vid-dl/tmp')
+    if (wantsTempPaths) parts.push('--paths', 'temp:<exe-dir>/.takumi-vid-dl/tmp/task-<pid>')
     parts.push(...argv)
     return parts.join(' ')
   }

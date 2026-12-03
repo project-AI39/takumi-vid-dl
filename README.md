@@ -43,13 +43,13 @@ URL は好きな位置に置けます。`--` を付けた場合、以降は yt-d
 | Node.js | `--js-runtimes node:<exe-dir>/.takumi-vid-dl/runtime/node` |
 | ffmpeg / ffprobe | `--ffmpeg-location <exe-dir>/.takumi-vid-dl/runtime/ffmpeg` |
 | 出力符号 | `--encoding utf-8` |
-| 中間ファイル | `--paths temp:<exe-dir>/.takumi-vid-dl/tmp` |
+| 中間ファイル | `--paths temp:<exe-dir>/.takumi-vid-dl/tmp/task-<pid>` |
 
 ffmpeg と ffprobe は同じディレクトリに配置されています。yt-dlp には ffprobe を個別に指定するオプションが無く、`--ffmpeg-location` 1つで両方を解決します。PATH にも配置済みディレクトリを追加しているため、ユーザー指定がない場合のフォールバックとして機能します。
 
 `--encoding utf-8` は yt-dlp の出力を UTF-8 に固定します。OS のロケールやコンソールのコードページ、シェルの設定に依らず、日本語などのファイル名が文字化けせずに表示されます。`chcp` / `PYTHONIOENCODING` / PowerShell の `[Console]::OutputEncoding` を変更する必要はありません。
 
-`--paths temp:` は中間ファイル（分割後の動画・音声など）の置き場所を固定します。出力先の `--paths <folder>` / `--paths home:<folder>` と併用でき、ユーザーが `temp:` を明示した場合だけ既定を追加しません。
+`--paths temp:` は中間ファイル（分割後の動画・音声など）の置き場所を固定します。プロセスごとに `tmp/task-<pid>` を使うため、アプリを同時に起動しても途中ファイルが衝突しません。ダウンロード開始前に中身を空にし、終了時に削除します。出力先の `--paths <folder>` / `--paths home:<folder>` と併用でき、ユーザーが `temp:` を明示した場合だけ既定を追加しません。
 
 上書きするには、普通に yt-dlp の引数を書いてください。
 
@@ -125,8 +125,9 @@ yt-dlp が `WARNING` だけを出して exit 0 の場合、CLI の終了コー�
 |---|---|
 | 実行ファイル | `<exe-dir>/.takumi-vid-dl/runtime/` |
 | state | `<exe-dir>/.takumi-vid-dl/bootstrap-state.json` |
-| 一時ファイル | `<exe-dir>/.takumi-vid-dl/tmp/`（中間ファイルの既定先） |
+| 一時ファイル | `<exe-dir>/.takumi-vid-dl/tmp/`（中間ファイルの既定先は `task-<pid>/`） |
 | 起動中の一時領域 | `<exe-dir>/.takumi-vid-dl/tmp/run-<pid>/`（使用時に作成・終了時に削除） |
+| 中間ファイル | `<exe-dir>/.takumi-vid-dl/tmp/task-<pid>/`（ダウンロード後に削除、残っていても次回起動時に削除） |
 
 ## 終了コード
 

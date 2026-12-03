@@ -60,6 +60,7 @@ pub struct Workspace {
     pub state_path: PathBuf,
     pub temp_root: PathBuf,
     pub run_temp_root: PathBuf,
+    pub task_temp_root: PathBuf,
 }
 
 fn probe_writable(dir: &Path) -> Result<()> {
@@ -82,15 +83,20 @@ fn process_alive(pid: u32) -> bool {
                 inherit_handle: i32,
                 process_id: u32,
             ) -> *mut std::ffi::c_void;
+            fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
             fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
         }
+        const SYNCHRONIZE: u32 = 0x0010_0000;
         const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        const WAIT_OBJECT_0: u32 = 0;
+        let handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {
             return false;
         }
+        let wait = WaitForSingleObject(handle, 0);
         let _ = CloseHandle(handle);
-        true
+        // 終了済み PID でも OpenProcess は成功することがあるため、シグナル状態で判定する。
+        wait != WAIT_OBJECT_0 && wait != u32::MAX
     }
 }
 
@@ -103,8 +109,8 @@ fn process_alive(pid: u32) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// 終了済みプロセスが残した `run-*` だけを片付ける。
-/// 名前は現行の `run-<pid>` と旧形式の `run-<pid>-<nanos>` の両方に対応する。
+/// 終了済みプロセスが残した `run-*` / `task-*` だけを片付ける。
+/// 名前は現行の `<pid>` と旧形式の `<pid>-<nanos>` の両方に対応する。
 fn remove_stale_runs(temp_root: &Path) {
     let Ok(entries) = std::fs::read_dir(temp_root) else {
         return;
@@ -114,7 +120,10 @@ fn remove_stale_runs(temp_root: &Path) {
         let Some(name) = entry.file_name().to_str().map(str::to_string) else {
             continue;
         };
-        let Some(id) = name.strip_prefix("run-") else {
+        let Some(id) = name
+            .strip_prefix("run-")
+            .or_else(|| name.strip_prefix("task-"))
+        else {
             continue;
         };
         let Some(pid) = id
@@ -136,6 +145,11 @@ fn remove_stale_runs(temp_root: &Path) {
         // 削除できないものは次の起動に委ねる。
         let _ = removed;
     }
+}
+
+/// 既定の--paths temp: で使う、プロセス単位の中間ファイル領域。
+pub fn task_temp_dir(temp_root: &Path) -> PathBuf {
+    temp_root.join(format!("task-{}", std::process::id()))
 }
 
 fn move_entry(source: &Path, destination: &Path) -> Result<()> {
@@ -247,6 +261,7 @@ pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
     remove_stale_runs(&temp_root);
     // 実行用の一時ディレクトリは必要になった時点で作る（resolve_workspace では作らない）。
     let run_temp_root = temp_root.join(format!("run-{}", std::process::id()));
+    let task_temp_root = task_temp_dir(&temp_root);
 
     let state_path = app_root.join("bootstrap-state.json");
     if state_path.exists() {
@@ -264,6 +279,7 @@ pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
         state_path,
         temp_root,
         run_temp_root,
+        task_temp_root,
     })
 }
 
@@ -277,5 +293,29 @@ impl Workspace {
             )
         })?;
         probe_writable(&self.run_temp_root)
+    }
+
+    /// ダウンロード直前に中間ファイル領域を空の状態で用意する。
+    pub fn prepare_task_temp(&self) -> Result<()> {
+        if self.task_temp_root.exists() {
+            std::fs::remove_dir_all(&self.task_temp_root).with_context(|| {
+                format!(
+                    "cannot clear task directory: {}",
+                    self.task_temp_root.display()
+                )
+            })?;
+        }
+        std::fs::create_dir_all(&self.task_temp_root).with_context(|| {
+            format!(
+                "cannot create task directory: {}",
+                self.task_temp_root.display()
+            )
+        })?;
+        probe_writable(&self.task_temp_root)
+    }
+
+    /// ダウンロード後に中間ファイル領域を片付ける。
+    pub fn clear_task_temp(&self) {
+        let _ = std::fs::remove_dir_all(&self.task_temp_root);
     }
 }

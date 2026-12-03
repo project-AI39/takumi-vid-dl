@@ -54,7 +54,7 @@ pub async fn run_cli(args: cli::Args, workspace: Workspace, state: State) -> Res
             let argv = video::ytdlp_argv(
                 &request,
                 &download_workspace.paths,
-                &download_workspace.temp_root,
+                &download_workspace.task_temp_root,
             );
             let command = video::command_display(&exe, &argv);
             tx.emit(ProgressEvent::DownloadStarted { command });
