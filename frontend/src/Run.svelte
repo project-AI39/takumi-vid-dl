@@ -80,6 +80,12 @@
       parts.push('--ffmpeg-location', '<exe-dir>/.takumi-vid-dl/runtime/ffmpeg')
     }
     if (!has('--encoding')) parts.push('--encoding', 'utf-8')
+    const wantsTempPaths = !argv.some((a, i) => {
+      if (a.startsWith('--paths=')) return a.slice('--paths='.length).includes('temp:')
+      if (a === '--paths' || a === '-P') return (argv[i + 1] ?? '').includes('temp:')
+      return a.startsWith('-P') && !a.startsWith('--') && a.slice(2).includes('temp:')
+    })
+    if (wantsTempPaths) parts.push('--paths', 'temp:<exe-dir>/.takumi-vid-dl/tmp')
     parts.push(...argv)
     return parts.join(' ')
   }

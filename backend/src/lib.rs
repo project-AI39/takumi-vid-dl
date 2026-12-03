@@ -138,7 +138,8 @@ async fn preview_ytdlp_command(argv: Vec<String>) -> Result<String, String> {
         crate::core::layout::RuntimePaths::new(&root.join(".takumi-vid-dl").join("runtime"));
     let request =
         crate::video::DownloadRequest::from_argv(argv.into_iter().map(std::ffi::OsString::from));
-    let effective = crate::video::ytdlp_argv(&request, &paths);
+    let temp_root = root.join(".takumi-vid-dl").join("tmp");
+    let effective = crate::video::ytdlp_argv(&request, &paths, &temp_root);
     let exe = paths.ytdlp_exe(platform);
     Ok(crate::video::command_display(&exe, &effective))
 }

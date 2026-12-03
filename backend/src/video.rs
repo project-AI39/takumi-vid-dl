@@ -16,6 +16,7 @@ pub struct DownloadRequest {
     pub wants_js_default: bool,
     pub wants_ffmpeg_default: bool,
     pub wants_encoding_default: bool,
+    pub wants_temp_paths_default: bool,
 }
 
 impl Default for DownloadRequest {
@@ -25,6 +26,7 @@ impl Default for DownloadRequest {
             wants_js_default: true,
             wants_ffmpeg_default: true,
             wants_encoding_default: true,
+            wants_temp_paths_default: true,
         }
     }
 }
@@ -41,8 +43,10 @@ impl DownloadRequest {
         let mut wants_js_default = true;
         let mut wants_ffmpeg_default = true;
         let mut wants_encoding_default = true;
+        let mut wants_temp_paths_default = true;
+        let mut iter = argv.iter();
 
-        for arg in &argv {
+        while let Some(arg) = iter.next() {
             if arg.as_os_str() == OsStr::new("--") {
                 break;
             }
@@ -59,6 +63,22 @@ impl DownloadRequest {
             if text == "--encoding" || text.starts_with("--encoding=") {
                 wants_encoding_default = false;
             }
+
+            // --paths / -P は home と temp を併用できる。temp が明示された時だけ既定を止める。
+            let temp_value: Option<String> = if let Some(value) = text.strip_prefix("--paths=") {
+                Some(value.to_string())
+            } else if text == "--paths" || text == "-P" {
+                iter.next()
+                    .map(|value| value.to_string_lossy().into_owned())
+            } else if let Some(value) = text.strip_prefix("-P").filter(|_| !text.starts_with("--"))
+            {
+                Some(value.to_string())
+            } else {
+                None
+            };
+            if temp_value.is_some_and(|value| value.contains("temp:")) {
+                wants_temp_paths_default = false;
+            }
         }
 
         Self {
@@ -66,13 +86,18 @@ impl DownloadRequest {
             wants_js_default,
             wants_ffmpeg_default,
             wants_encoding_default,
+            wants_temp_paths_default,
         }
     }
 }
 
 /// yt-dlp へ渡す argv を組み立てる。ユーザー引数は順序・内容を変えず、
 /// ランタイム既定値は前方にだけ追加する。
-pub fn ytdlp_argv(request: &DownloadRequest, paths: &RuntimePaths) -> Vec<OsString> {
+pub fn ytdlp_argv(
+    request: &DownloadRequest,
+    paths: &RuntimePaths,
+    temp_root: &Path,
+) -> Vec<OsString> {
     let mut argv = Vec::new();
     if request.wants_js_default {
         argv.push(OsString::from("--js-runtimes"));
@@ -87,6 +112,12 @@ pub fn ytdlp_argv(request: &DownloadRequest, paths: &RuntimePaths) -> Vec<OsStri
     if request.wants_encoding_default {
         argv.push(OsString::from("--encoding"));
         argv.push(OsString::from("utf-8"));
+    }
+    if request.wants_temp_paths_default {
+        argv.push(OsString::from("--paths"));
+        let mut temp = OsString::from("temp:");
+        temp.push(temp_root.as_os_str());
+        argv.push(temp);
     }
     argv.extend(request.argv.iter().cloned());
     argv
@@ -204,7 +235,7 @@ pub async fn execute(
         "yt-dlp が配置されていません: {}",
         path.display()
     );
-    let argv = ytdlp_argv(request, &workspace.paths);
+    let argv = ytdlp_argv(request, &workspace.paths, &workspace.temp_root);
     let path_env = process::yt_dlp_path_env(&workspace.paths)?;
     process::run_ytdlp(&path, &argv, &path_env, lines).await
 }

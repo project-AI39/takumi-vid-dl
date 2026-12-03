@@ -7,6 +7,7 @@ pub struct Args {
     pub wants_js_default: bool,
     pub wants_ffmpeg_default: bool,
     pub wants_encoding_default: bool,
+    pub wants_temp_paths_default: bool,
 }
 
 impl Default for Args {
@@ -16,6 +17,7 @@ impl Default for Args {
             wants_js_default: true,
             wants_ffmpeg_default: true,
             wants_encoding_default: true,
+            wants_temp_paths_default: true,
         }
     }
 }
@@ -38,6 +40,7 @@ impl Args {
             wants_js_default: request.wants_js_default,
             wants_ffmpeg_default: request.wants_ffmpeg_default,
             wants_encoding_default: request.wants_encoding_default,
+            wants_temp_paths_default: request.wants_temp_paths_default,
         }
     }
 }

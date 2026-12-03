@@ -51,7 +51,11 @@ pub async fn run_cli(args: cli::Args, workspace: Workspace, state: State) -> Res
             let exe = download_workspace
                 .paths
                 .ytdlp_exe(download_workspace.platform);
-            let argv = video::ytdlp_argv(&request, &download_workspace.paths);
+            let argv = video::ytdlp_argv(
+                &request,
+                &download_workspace.paths,
+                &download_workspace.temp_root,
+            );
             let command = video::command_display(&exe, &argv);
             tx.emit(ProgressEvent::DownloadStarted { command });
 
@@ -87,6 +91,7 @@ impl From<cli::Args> for video::DownloadRequest {
             wants_js_default: args.wants_js_default,
             wants_ffmpeg_default: args.wants_ffmpeg_default,
             wants_encoding_default: args.wants_encoding_default,
+            wants_temp_paths_default: args.wants_temp_paths_default,
         }
     }
 }

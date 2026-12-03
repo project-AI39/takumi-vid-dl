@@ -65,6 +65,19 @@ mod cli_tests {
     }
 
     #[test]
+    fn parse_from_detects_temp_paths_specs() {
+        for spec in ["--paths=temp:C:/tmp", "-Ptemp:C:/tmp"] {
+            let args = Args::parse_from([spec, "https://example.test/v"]);
+            assert!(!args.wants_temp_paths_default, "{spec}");
+            assert_eq!(args.argv[0], OsString::from(spec));
+        }
+        let args = Args::parse_from(["--paths", "temp:C:/tmp", "https://example.test/v"]);
+        assert!(!args.wants_temp_paths_default);
+        let args = Args::parse_from(["--paths", "home:C:/out", "https://example.test/v"]);
+        assert!(args.wants_temp_paths_default);
+    }
+
+    #[test]
     fn parse_from_stops_scan_at_separator() {
         let args = Args::parse_from([
             "https://example.test/v",
