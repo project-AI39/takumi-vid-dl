@@ -47,17 +47,6 @@
     VersionCheck: 'Version check',
   }
 
-  const STAGE_DESC: Record<string, string> = {
-    OsDetection: 'Detect platform & architecture',
-    RuntimeDownload: 'Fetch Python runtime',
-    RuntimeChecksum: 'Verify SHA-256',
-    RuntimeExtract: 'Extract archive',
-    RuntimeInstall: 'Place runtime',
-    YtdlpDownload: 'Fetch yt-dlp',
-    YtdlpInstall: 'Install yt-dlp',
-    VersionCheck: 'Verify versions',
-  }
-
   let stageStatus = $state<Record<string, string>>({})
   let resultRows = $state<{ key: string; value: string }[]>([])
   let error = $state<string | null>(null)
@@ -67,7 +56,6 @@
 
   onMount(() => {
     if (bootstrapDone) {
-      // Already bootstrapped; just show ready state
       finished = true
       finishedAt = new Date().toLocaleString()
       return
@@ -104,7 +92,6 @@
               finishedAt = new Date().toLocaleString()
             }
           })
-          // auto-transition removed; user clicks "次へ" button
           await invoke('bootstrap')
         } catch (e) {
           console.error('listen failed', e)
@@ -160,10 +147,6 @@
   function badgeClass(s: string): string {
     switch (s) {
       case 'success': return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-      case 'failed': return ''
-      case 'running': return ''
-      case 'skipped':
-      case 'aborted': return ''
       default: return 'text-muted-foreground'
     }
   }
@@ -178,138 +161,125 @@
   const progressValue = $derived((completedCount() / STAGES.length) * 100)
 </script>
 
-<main class="h-screen overflow-hidden flex items-start justify-center p-4 sm:p-6 bg-gradient-to-br from-indigo-50 via-white to-violet-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 text-foreground">
-  <div class="mx-auto w-full max-w-none px-4 sm:px-6 lg:px-10 py-4 sm:py-6 flex flex-col gap-4">
-    <!-- Header -->
-    <header class="flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-indigo-500/10 via-violet-500/10 to-transparent px-6 py-4 ring-1 ring-black/5 dark:ring-white/10">
-      <div class="flex items-center gap-3">
-        <div class="size-11 rounded-2xl bg-primary/10 ring-1 ring-primary/20 flex items-center justify-center shadow-sm">
-          <Download class="size-5 text-primary" />
-        </div>
-        <div>
-          <h1 class="text-2xl sm:text-3xl font-bold tracking-tight bg-gradient-to-r from-indigo-600 to-violet-600 dark:from-indigo-400 dark:to-violet-400 bg-clip-text text-transparent">匠 video downloader</h1>
-          <p class="text-sm text-muted-foreground">Runtime bootstrap &amp; preflight checks</p>
-        </div>
+<main class="h-screen overflow-hidden flex flex-col bg-gradient-to-br from-indigo-50 via-white to-violet-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 text-foreground">
+  <!-- Header -->
+  <header class="flex items-center justify-between gap-3 px-4 py-2 shrink-0">
+    <div class="flex items-center gap-2">
+      <div class="size-8 rounded-xl bg-primary/10 ring-1 ring-primary/20 flex items-center justify-center">
+        <Download class="size-4 text-primary" />
       </div>
-      <Badge variant="outline" class="hidden sm:inline-flex">v0.1.0</Badge>
-    </header>
+      <div>
+        <h1 class="text-lg font-bold tracking-tight bg-gradient-to-r from-indigo-600 to-violet-600 dark:from-indigo-400 dark:to-violet-400 bg-clip-text text-transparent">匠 video downloader</h1>
+        <p class="text-[10px] text-muted-foreground">Runtime bootstrap & preflight</p>
+      </div>
+    </div>
+    <Badge variant="outline" class="text-[10px]">v0.1.0</Badge>
+  </header>
 
-    <!-- Grid: left column (progress/runtime/status) + right column (steps) -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <!-- Left column -->
-      <div class="lg:col-span-1 flex flex-col gap-6">
-        <!-- Progress card -->
-        <Card class="shadow-xl border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10">
-          <CardHeader class="pb-3">
-            <div class="flex items-center justify-between">
-              <CardTitle class="text-base">Progress</CardTitle>
-              <span class="text-2xl font-bold tabular-nums text-primary">{Math.round(progressValue)}%</span>
+  <!-- Content: 2 columns -->
+  <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-3 gap-3 px-4 pb-2">
+    <!-- Left column: progress + runtime + status -->
+    <div class="lg:col-span-1 flex flex-col gap-2 min-h-0">
+      <!-- Progress -->
+      <Card class="shadow-sm border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10 shrink-0">
+        <CardContent class="py-2 px-3">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-medium">Progress</span>
+            <span class="text-sm font-bold tabular-nums text-primary">{Math.round(progressValue)}%</span>
+          </div>
+          <Progress value={progressValue} max={100} class="h-1.5 [&_[data-slot=progress-indicator]]:bg-gradient-to-r [&_[data-slot=progress-indicator]]:from-indigo-500 [&_[data-slot=progress-indicator]]:to-violet-500" />
+          <p class="text-[10px] text-muted-foreground mt-1">{completedCount()} / {STAGES.length} stages</p>
+        </CardContent>
+      </Card>
+
+      <!-- Runtime (scrollable) -->
+      {#if resultRows.length > 0}
+        <Card class="shadow-sm border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10 flex-1 min-h-0">
+          <CardHeader class="py-1.5 px-3">
+            <div class="flex items-center gap-1.5">
+              <Server class="size-3 text-primary" />
+              <CardTitle class="text-xs">Runtime</CardTitle>
             </div>
-            <CardDescription>{completedCount()} of {STAGES.length} stages complete</CardDescription>
           </CardHeader>
-          <CardContent class="pt-0">
-            <Progress value={progressValue} max={100} class="h-2.5 [&_[data-slot=progress-indicator]]:bg-gradient-to-r [&_[data-slot=progress-indicator]]:from-indigo-500 [&_[data-slot=progress-indicator]]:to-violet-500" />
+          <CardContent class="pt-0 px-3 pb-2 min-h-0">
+            <ScrollArea class="h-full">
+              <div class="flex flex-col gap-1">
+                {#each resultRows as row}
+                  <div class="flex items-center justify-between gap-2 rounded bg-muted/40 px-2 py-1">
+                    <span class="text-[10px] font-medium text-muted-foreground shrink-0">{row.key}</span>
+                    <span class="text-[10px] font-mono text-primary truncate">{row.value}</span>
+                  </div>
+                {/each}
+              </div>
+            </ScrollArea>
           </CardContent>
         </Card>
+      {/if}
 
-        <!-- Runtime info card -->
-        {#if resultRows.length > 0}
-          <Card class="shadow-xl border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10">
-            <CardHeader class="pb-3">
-              <div class="flex items-center gap-2">
-                <Server class="size-4 text-primary" />
-                <CardTitle class="text-base">Runtime</CardTitle>
-              </div>
-            </CardHeader>
-            <CardContent class="pt-0">
-              <ScrollArea class="h-40">
-                <div class="flex flex-col gap-2">
-                  {#each resultRows as row}
-                    <div class="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2">
-                      <span class="text-xs font-medium text-muted-foreground shrink-0">{row.key}</span>
-                      <span class="text-xs font-mono text-primary truncate">{row.value}</span>
-                    </div>
-                  {/each}
-                </div>
-              </ScrollArea>
-            </CardContent>
-          </Card>
-        {/if}
+      <!-- Status -->
+      {#if finished}
+        <Card class="shadow-sm border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10 shrink-0">
+          <CardContent class="py-2 px-3 flex items-center justify-center gap-2">
+            {#if error}
+              <X class="size-4 text-red-500" />
+              <span class="text-xs font-bold text-red-500">FAILED</span>
+            {:else}
+              <Check class="size-4 text-emerald-500" />
+              <span class="text-xs font-bold text-emerald-500">READY</span>
+            {/if}
+            <span class="text-[10px] text-muted-foreground ml-auto">{(elapsed / 1000).toFixed(1)}s</span>
+          </CardContent>
+        </Card>
+      {:else}
+        <Card class="shadow-sm border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10 shrink-0">
+          <CardContent class="py-2 px-3 flex items-center justify-center gap-2">
+            <Cpu class="size-4 text-primary animate-pulse" />
+            <span class="text-xs text-muted-foreground">Bootstrapping…</span>
+          </CardContent>
+        </Card>
+      {/if}
 
-        <!-- Status card -->
-        {#if finished}
-          <div>
-            <Card class="shadow-xl border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10">
-            <CardContent class="flex flex-col items-center gap-3 py-8">
-              {#if error}
-                <div class="size-16 rounded-full bg-red-500/10 flex items-center justify-center">
-                  <X class="size-8 text-red-500" />
-                </div>
-                <div class="text-xl font-bold text-red-500">FAILED</div>
-                <div class="text-xs text-red-500 text-center max-w-xs">{error}</div>
-              {:else}
-                <div class="size-16 rounded-full bg-emerald-500/10 flex items-center justify-center">
-                  <Check class="size-8 text-emerald-500" />
-                </div>
-                <div class="text-xl font-bold text-emerald-500">READY</div>
-              {/if}
-              <div class="text-xs text-muted-foreground">finished: {finishedAt} ({(elapsed / 1000).toFixed(1)}s)</div>
-            </CardContent>
-          </Card>
-          </div>
-        {:else}
-          <Card class="shadow-xl border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10">
-            <CardContent class="flex flex-col items-center gap-3 py-8 text-center">
-              <div class="size-16 rounded-full bg-primary/10 flex items-center justify-center">
-                <Cpu class="size-8 text-primary animate-pulse" />
-              </div>
-              <div class="text-sm font-medium text-muted-foreground">Bootstrapping runtime…</div>
-            </CardContent>
-          </Card>
-        {/if}
-
-        <div class="flex justify-end pt-2">
-          <button
-            class="px-6 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-            disabled={!finished || !!error}
-            onclick={() => { if (onnext) onnext() }}
-          >次へ →</button>
-        </div>
+      <!-- Next button -->
+      <div class="shrink-0 flex justify-end">
+        <button
+          class="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          disabled={!finished || !!error}
+          onclick={() => { if (onnext) onnext() }}
+        >次へ →</button>
       </div>
-      <div class="lg:col-span-2">
-        <Card class="shadow-xl border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10 h-full">
-          <CardHeader class="pb-3">
-            <div class="flex items-center gap-2">
-              <ShieldCheck class="size-4 text-primary" />
-              <CardTitle class="text-base">Preflight Steps</CardTitle>
-            </div>
-            <CardDescription>8 stages · runtime &amp; yt-dlp setup</CardDescription>
-          </CardHeader>
-          <CardContent class="pt-0">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {#each STAGES as stage, i}
+    </div>
+
+    <!-- Right column: steps (scrollable) -->
+    <div class="lg:col-span-2 min-h-0">
+      <Card class="shadow-sm border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10 h-full">
+        <CardHeader class="py-1.5 px-3">
+          <div class="flex items-center gap-1.5">
+            <ShieldCheck class="size-3 text-primary" />
+            <CardTitle class="text-xs">Preflight Steps</CardTitle>
+          </div>
+          <CardDescription class="text-[10px]">8 stages · runtime & yt-dlp setup</CardDescription>
+        </CardHeader>
+        <CardContent class="pt-0 px-3 pb-2 min-h-0">
+          <ScrollArea class="h-full">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {#each STAGES as stage}
                 {@const st = stageStatus[stage] || 'pending'}
                 {@const Icon = statusIcon(st)}
-                <div
-                  class="flex items-center gap-3 rounded-xl border border-border/60 bg-background/60 dark:bg-slate-800/40 px-4 py-3 transition-all duration-200 hover:shadow-md hover:border-primary/30 hover:scale-[1.02]"
-                >
-                  <div class="size-9 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
-                    <Icon class="size-4 {iconClass(st)}" />
-                  </div>
+                <div class="flex items-center gap-2 rounded-lg border border-border/60 bg-background/60 dark:bg-slate-800/40 px-2 py-1.5">
+                  <Icon class="size-3.5 shrink-0 {iconClass(st)}" />
                   <div class="flex-1 min-w-0">
-                    <div class="text-sm font-medium truncate">{STAGE_LABELS[stage]}</div>
-                    <div class="text-[11px] text-muted-foreground truncate">{STAGE_DESC[stage]}</div>
+                    <div class="text-xs font-medium truncate">{STAGE_LABELS[stage]}</div>
                   </div>
-                  <Badge variant={badgeVariant(st)} class={badgeClass(st)}>{st.toUpperCase()}</Badge>
+                  <Badge variant={badgeVariant(st)} class="text-[9px] px-1.5 py-0 {badgeClass(st)}">{st.toUpperCase()}</Badge>
                 </div>
                 {#if st === 'failed' && error}
-                  <div class="sm:col-span-2 -mt-2 ml-2 text-xs text-red-500">↳ {error}</div>
+                  <div class="sm:col-span-2 text-[10px] text-red-500 ml-1">↳ {error}</div>
                 {/if}
               {/each}
             </div>
-          </CardContent>
-        </Card>
-      </div>
+          </ScrollArea>
+        </CardContent>
+      </Card>
     </div>
   </div>
 </main>
