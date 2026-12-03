@@ -6,9 +6,10 @@
 
   interface Props {
     argv: string[]
+    onBack?: () => void
   }
 
-  let { argv }: Props = $props()
+  let { argv, onBack }: Props = $props()
 
   interface LogLine {
     text: string
@@ -124,8 +125,8 @@
     {#if showBackToTop}
       <button
         class="px-3 py-1.5 sm:px-4 sm:py-2 rounded bg-blue-600 text-white text-xs sm:text-sm font-bold hover:bg-blue-700"
-        onclick={scrollToTop}
-      >↑ 最初に戻る</button>
+        onclick={onBack}
+      >コマンド画面に戻る</button>
     {/if}
     {#if !autoScroll}
       <button

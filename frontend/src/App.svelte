@@ -10,9 +10,11 @@
   let runArgv = $state<string[]>([])
   let runUrls = $state('')
   let runOutputFolder = $state('')
+  let bootstrapDone = $state(false)
 
   onMount(() => {
     const handler = () => {
+      bootstrapDone = true
       screen = 'options'
     }
     window.addEventListener('bootstrap-done', handler)
@@ -21,11 +23,11 @@
 </script>
 
 {#if screen === 'bootstrap'}
-  <Bootstrap />
+  <Bootstrap bootstrapDone={bootstrapDone} />
 {:else if screen === 'options'}
-  <Options onnext={(cmd: string) => { optionsCommand = cmd; screen = 'run' }} onback={() => (screen = 'bootstrap')} />
+  <Options onnext={(cmd: string) => { optionsCommand = cmd; screen = 'run' }} onrecheck={() => { bootstrapDone = false; screen = 'bootstrap' }} />
 {:else if screen === 'run'}
   <Run optionsCommand={optionsCommand} onBack={() => (screen = 'options')} onrun={(argv: string[]) => { runArgv = argv; screen = 'execution' }} bind:urls={runUrls} bind:outputFolder={runOutputFolder} />
 {:else}
-  <Execution argv={runArgv} />
+  <Execution argv={runArgv} onBack={() => (screen = 'run')} />
 {/if}

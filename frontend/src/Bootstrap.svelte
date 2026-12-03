@@ -1,14 +1,18 @@
 <script lang="ts">
+  interface Props {
+    bootstrapDone?: boolean
+  }
+
   import { invoke } from '@tauri-apps/api/core'
   import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
-  import { fade, scale } from 'svelte/transition'
   import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '$lib/components/ui/card'
   import { Progress } from '$lib/components/ui/progress'
   import { Badge } from '$lib/components/ui/badge'
   import { ScrollArea } from '$lib/components/ui/scroll-area'
   import { Circle, Loader2, Check, X, Minus, Download, Server, Cpu, ShieldCheck } from '@lucide/svelte'
-  import confetti from 'canvas-confetti'
+
+  let { bootstrapDone = false }: Props = $props()
 
   interface ProgressEvent {
     StepStarted?: { step: string }
@@ -59,16 +63,15 @@
   let finished = $state(false)
   let finishedAt = $state('')
   let elapsed = $state(0)
-  let confettiFired = $state(false)
-
-  $effect(() => {
-    if (finished && !error && !confettiFired) {
-      confettiFired = true
-      confetti({ particleCount: 100, spread: 75, origin: { y: 0.65 }, colors: ['#6366f1', '#8b5cf6', '#10b981'] })
-    }
-  })
 
   onMount(() => {
+    if (bootstrapDone) {
+      // Already bootstrapped; just show ready state
+      finished = true
+      finishedAt = new Date().toLocaleString()
+      return
+    }
+
     const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
     let unlisten: (() => void) | null = null
@@ -181,7 +184,7 @@
 </script>
 
 <main class="h-screen overflow-hidden flex items-start justify-center p-4 sm:p-6 bg-gradient-to-br from-indigo-50 via-white to-violet-50 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950 text-foreground">
-  <div class="mx-auto w-full max-w-none px-4 sm:px-6 lg:px-10 py-6 sm:py-8 flex flex-col gap-6">
+  <div class="mx-auto w-full max-w-none px-4 sm:px-6 lg:px-10 py-4 sm:py-6 flex flex-col gap-4">
     <!-- Header -->
     <header class="flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-indigo-500/10 via-violet-500/10 to-transparent px-6 py-4 ring-1 ring-black/5 dark:ring-white/10">
       <div class="flex items-center gap-3">
@@ -240,17 +243,17 @@
 
         <!-- Status card -->
         {#if finished}
-          <div in:fade={{ duration: 300 }}>
+          <div>
             <Card class="shadow-xl border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10">
             <CardContent class="flex flex-col items-center gap-3 py-8">
               {#if error}
-                <div class="size-16 rounded-full bg-red-500/10 flex items-center justify-center" in:scale={{ duration: 300 }}>
+                <div class="size-16 rounded-full bg-red-500/10 flex items-center justify-center">
                   <X class="size-8 text-red-500" />
                 </div>
                 <div class="text-xl font-bold text-red-500">FAILED</div>
                 <div class="text-xs text-red-500 text-center max-w-xs">{error}</div>
               {:else}
-                <div class="size-16 rounded-full bg-emerald-500/10 flex items-center justify-center" in:scale={{ duration: 300 }}>
+                <div class="size-16 rounded-full bg-emerald-500/10 flex items-center justify-center">
                   <Check class="size-8 text-emerald-500" />
                 </div>
                 <div class="text-xl font-bold text-emerald-500">READY</div>
@@ -288,7 +291,6 @@
                 {@const Icon = statusIcon(st)}
                 <div
                   class="flex items-center gap-3 rounded-xl border border-border/60 bg-background/60 dark:bg-slate-800/40 px-4 py-3 transition-all duration-200 hover:shadow-md hover:border-primary/30 hover:scale-[1.02]"
-                  in:fade={{ duration: 250, delay: i * 40 }}
                 >
                   <div class="size-9 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
                     <Icon class="size-4 {iconClass(st)}" />
