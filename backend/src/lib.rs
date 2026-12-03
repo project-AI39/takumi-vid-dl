@@ -77,6 +77,7 @@ async fn load_templates() -> Result<Vec<String>, String> {
             "you can add template at .takumi-vid-dl/templates.txt \n",
             "# you can add coment like this.\n",
             "--no-playlist -f best -o \"%(title)s.%(ext)s\"\n",
+            "-f \"bv*+ba/b\" -o \"%(title).200B [%(id)s].%(ext)s\" --no-continue --sleep-requests 2 --sleep-interval 3 --max-sleep-interval 8 --remux-video mp4/mkv --embed-metadata --embed-thumbnail --convert-thumbnails png\n",
         );
         std::fs::write(&path, sample).map_err(|e| e.to_string())?;
     }
