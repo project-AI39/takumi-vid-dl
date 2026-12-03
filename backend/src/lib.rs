@@ -70,7 +70,15 @@ async fn load_templates() -> Result<Vec<String>, String> {
     let workspace = resolve_workspace()?;
     let path = workspace.app_root.join("templates.txt");
     if !path.exists() {
-        return Ok(Vec::new());
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let sample = concat!(
+            "you can add template at .takumi-vid-dl/templates.txt \n",
+            "# you can add coment like this.\n",
+            "--no-playlist -f best -o \"%(title)s.%(ext)s\"\n",
+        );
+        std::fs::write(&path, sample).map_err(|e| e.to_string())?;
     }
     let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let lines: Vec<String> = text
@@ -79,6 +87,17 @@ async fn load_templates() -> Result<Vec<String>, String> {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .collect();
     Ok(lines)
+}
+
+#[tauri::command]
+async fn template_path() -> Result<String, String> {
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let root = executable.parent().ok_or("no parent")?;
+    Ok(root
+        .join(".takumi-vid-dl")
+        .join("templates.txt")
+        .to_string_lossy()
+        .into_owned())
 }
 
 #[tauri::command]
@@ -107,6 +126,22 @@ async fn run_ytdlp(argv: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// 実行時と同じ argv 生成ロジックで、実際に起動するコマンドを表示用文字列にする。
+/// workspace::discover の副作用（一時ディレクトリ作成）を避けるためパスのみを解決する。
+#[tauri::command]
+async fn preview_ytdlp_command(argv: Vec<String>) -> Result<String, String> {
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let root = executable.parent().ok_or("no parent")?;
+    let platform = crate::core::layout::detect().map_err(|e| e.to_string())?;
+    let paths =
+        crate::core::layout::RuntimePaths::new(&root.join(".takumi-vid-dl").join("runtime"));
+    let request =
+        crate::video::DownloadRequest::from_argv(argv.into_iter().map(std::ffi::OsString::from));
+    let effective = crate::video::ytdlp_argv(&request, &paths);
+    let exe = paths.ytdlp_exe(platform);
+    Ok(crate::video::command_display(&exe, &effective))
+}
+
 #[tauri::command]
 async fn select_folder() -> Result<Option<String>, String> {
     let app = APP_HANDLE.get().cloned().ok_or("app handle not set")?;
@@ -123,8 +158,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             bootstrap,
             run_ytdlp,
+            preview_ytdlp_command,
             fetch_ytdlp_help,
             load_templates,
+            template_path,
             select_folder
         ])
         .setup(|app| {
