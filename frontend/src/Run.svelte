@@ -133,7 +133,7 @@
         id="urls"
         class="input input--mono"
         bind:value={urls}
-        placeholder={'https://path/to/video1\nhttps://path/to/video2\nhttps://path/to/video3'}
+        placeholder={'https://url/to/video1\nhttps://url/to/video2\nhttps://url/to/video3'}
         aria-label="URLs"
         spellcheck="false"
       ></textarea>
