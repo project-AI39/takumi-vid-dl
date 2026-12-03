@@ -1,18 +1,7 @@
-// Prevents additional console window on Windows in release, DO NOT REMOVE!!
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    // 引数がある場合は CLI モード (ASCII 追記行) で実行
+    // Arguments present: run in the console the process was launched from (CLI mode).
     if args.len() > 1 {
-        #[cfg(windows)]
-        unsafe {
-            #[link(name = "kernel32")]
-            unsafe extern "system" {
-                fn AllocConsole() -> i32;
-            }
-            let _ = AllocConsole();
-        }
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         rt.block_on(async {
             if let Err(error) = app_lib::app::run().await {
@@ -21,7 +10,25 @@ fn main() {
             }
         });
     } else {
-        // GUI モード (Tauri)
+        // GUI mode: hide the console inherited from the launcher (Windows only).
+        #[cfg(windows)]
+        hide_console();
         app_lib::run();
+    }
+}
+
+#[cfg(windows)]
+fn hide_console() {
+    unsafe {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetConsoleWindow() -> *mut std::ffi::c_void;
+            fn ShowWindow(hwnd: *mut std::ffi::c_void, cmd: i32) -> i32;
+        }
+        let hwnd = GetConsoleWindow();
+        if !hwnd.is_null() {
+            const SW_HIDE: i32 = 0;
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
     }
 }
