@@ -13,21 +13,16 @@
   let bootstrapDone = $state(false)
 
   onMount(() => {
-    const handler = () => {
-      bootstrapDone = true
-      screen = 'options'
-    }
-    window.addEventListener('bootstrap-done', handler)
-    return () => window.removeEventListener('bootstrap-done', handler)
+    // bootstrap-done listener removed; navigation is now manual
   })
 </script>
 
 {#if screen === 'bootstrap'}
-  <Bootstrap bootstrapDone={bootstrapDone} />
+  <Bootstrap bootstrapDone={bootstrapDone} onnext={() => { bootstrapDone = true; screen = 'options' }} />
 {:else if screen === 'options'}
-  <Options onnext={(cmd: string) => { optionsCommand = cmd; screen = 'run' }} onrecheck={() => { bootstrapDone = false; screen = 'bootstrap' }} />
+  <Options onnext={(cmd: string) => { optionsCommand = cmd; screen = 'run' }} />
 {:else if screen === 'run'}
   <Run optionsCommand={optionsCommand} onBack={() => (screen = 'options')} onrun={(argv: string[]) => { runArgv = argv; screen = 'execution' }} bind:urls={runUrls} bind:outputFolder={runOutputFolder} />
 {:else}
-  <Execution argv={runArgv} onBack={() => (screen = 'run')} />
+  <Execution argv={runArgv} onBack={() => (screen = 'options')} />
 {/if}

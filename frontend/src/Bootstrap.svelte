@@ -1,6 +1,7 @@
 <script lang="ts">
   interface Props {
     bootstrapDone?: boolean
+    onnext?: () => void
   }
 
   import { invoke } from '@tauri-apps/api/core'
@@ -12,7 +13,7 @@
   import { ScrollArea } from '$lib/components/ui/scroll-area'
   import { Circle, Loader2, Check, X, Minus, Download, Server, Cpu, ShieldCheck } from '@lucide/svelte'
 
-  let { bootstrapDone = false }: Props = $props()
+  let { bootstrapDone = false, onnext }: Props = $props()
 
   interface ProgressEvent {
     StepStarted?: { step: string }
@@ -75,7 +76,6 @@
     const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
     let unlisten: (() => void) | null = null
-    let doneUnlisten: (() => void) | null = null
 
     if (isTauri) {
       ;(async () => {
@@ -104,12 +104,7 @@
               finishedAt = new Date().toLocaleString()
             }
           })
-          doneUnlisten = await listen('bootstrap-done', () => {
-            setTimeout(() => {
-              window.dispatchEvent(new CustomEvent('bootstrap-done'))
-            }, 1500)
-          })
-
+          // auto-transition removed; user clicks "次へ" button
           await invoke('bootstrap')
         } catch (e) {
           console.error('listen failed', e)
@@ -119,13 +114,13 @@
       })()
     } else {
       setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('bootstrap-done'))
+        finished = true
+        finishedAt = new Date().toLocaleString()
       }, 2000)
     }
 
     return () => {
       if (unlisten) unlisten()
-      if (doneUnlisten) doneUnlisten()
     }
   })
 
@@ -272,9 +267,15 @@
             </CardContent>
           </Card>
         {/if}
-      </div>
 
-      <!-- Right column: steps -->
+        <div class="flex justify-end pt-2">
+          <button
+            class="px-6 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={!finished || !!error}
+            onclick={() => { if (onnext) onnext() }}
+          >次へ →</button>
+        </div>
+      </div>
       <div class="lg:col-span-2">
         <Card class="shadow-xl border-0 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md ring-1 ring-black/5 dark:ring-white/10 h-full">
           <CardHeader class="pb-3">

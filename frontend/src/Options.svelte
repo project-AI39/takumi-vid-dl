@@ -4,10 +4,9 @@
 
   interface Props {
     onnext?: (command: string) => void
-    onrecheck?: () => void
   }
 
-  let { onnext, onrecheck }: Props = $props()
+  let { onnext }: Props = $props()
 
   interface OptionEntry {
     section: string
@@ -90,13 +89,7 @@
       bind:value={command}
       placeholder="ここに複数行のコマンドを入力..."
     ></textarea>
-    <div class="flex justify-between items-center gap-2">
-      <button
-        class="w-10 h-8 sm:w-12 sm:h-9 rounded bg-amber-600 text-white font-bold flex items-center justify-center hover:bg-amber-700 disabled:opacity-50 text-sm sm:text-base"
-        title="ランタイム再チェック"
-        disabled={!bootstrapDone}
-        onclick={() => { if (onrecheck) onrecheck() }}
-      >↻</button>
+    <div class="flex justify-end items-center gap-2">
       <button
         class="w-10 h-8 sm:w-12 sm:h-9 rounded bg-blue-600 text-white font-bold flex items-center justify-center hover:bg-blue-700 disabled:opacity-50 text-sm sm:text-base"
         title="次に進む"
