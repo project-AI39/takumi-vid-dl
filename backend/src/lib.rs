@@ -119,10 +119,9 @@ async fn load_templates() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 async fn template_path() -> Result<String, String> {
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let root = executable.parent().ok_or("no parent")?;
-    Ok(root
-        .join(".takumi-vid-dl")
+    let workspace = crate::infra::workspace::from_exe().map_err(|e| e.to_string())?;
+    Ok(workspace
+        .app_root
         .join("templates.txt")
         .to_string_lossy()
         .into_owned())

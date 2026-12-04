@@ -74,7 +74,7 @@ pub fn is_retryable(status: u16) -> bool {
     status == 403 || status == 429 || (500..=599).contains(&status)
 }
 
-pub async fn fetch_with_retry<T, F, Fut>(
+pub(crate) async fn fetch_with_retry<T, F, Fut>(
     max_attempts: u32,
     base_delay: Duration,
     mut operation: F,
