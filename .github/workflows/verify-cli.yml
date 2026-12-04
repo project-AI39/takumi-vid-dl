@@ -72,3 +72,10 @@ jobs:
           grep -q "TAKUMI VID DL" cli-output.txt
           grep -q "PREFLIGHT" cli-output.txt
           grep -q "COMMAND" cli-output.txt
+          # backend Stage::ALL と表示行の対応 guard（8段階）
+          test "$(grep -c 'CHK  |' cli-output.txt)" -eq 8
+
+      - name: Stage count guard (frontend STAGES == 8)
+        run: |
+          set -euo pipefail
+          node -e "const s=require('fs').readFileSync('frontend/src/Bootstrap.svelte','utf8'); const m=s.match(/const STAGES = \[([\s\S]*?)\]/); if(!m) throw new Error('STAGES not found'); const n=(m[1].match(/'/g)||[]).length/2; if(n!==8) throw new Error('STAGES must be 8, got '+n); console.log('STAGES count:', n)"

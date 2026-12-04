@@ -70,7 +70,8 @@
   let commandText = $state('')
   let commandEdited = $state(false)
 
-  function localPreview(argv: string[]): string {
+  /** Tauri不可時の推定表示。backend `video::ytdlp_argv` が正本で、こちらはfallback。 */
+  function fallbackPreview(argv: string[]): string {
     const has = (flag: string) => argv.some((a) => a === flag || a.startsWith(`${flag}=`))
     const parts = ['yt-dlp']
     if (!has('--js-runtimes') && !argv.includes('--no-js-runtimes')) {
@@ -101,10 +102,10 @@
           text = await invoke<string>('preview_ytdlp_command', { argv })
         } catch (e) {
           console.error('preview_ytdlp_command failed', e)
-          text = localPreview(argv)
+          text = fallbackPreview(argv)
         }
       } else {
-        text = localPreview(argv)
+        text = fallbackPreview(argv)
       }
       if (!commandEdited) commandText = text
     }, 100)
