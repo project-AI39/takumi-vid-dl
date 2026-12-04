@@ -79,3 +79,13 @@ jobs:
         run: |
           set -euo pipefail
           node -e "const s=require('fs').readFileSync('frontend/src/Bootstrap.svelte','utf8'); const m=s.match(/const STAGES = \[([\s\S]*?)\]/); if(!m) throw new Error('STAGES not found'); const n=(m[1].match(/'/g)||[]).length/2; if(n!==8) throw new Error('STAGES must be 8, got '+n); console.log('STAGES count:', n)"
+
+      - name: Version consistency guard (Cargo == tauri.conf == AppShell)
+        run: |
+          set -euo pipefail
+          cargo_ver=$(grep -m1 '^version' backend/Cargo.toml | sed -E 's/.*\"([^\"]+)\".*/\1/')
+          tauri_ver=$(node -e "console.log(require('./backend/tauri.conf.json').version)")
+          shell_ver=$(grep -o 'v[0-9][0-9.]*' frontend/src/lib/AppShell.svelte | head -n1 | tr -d v)
+          test "$cargo_ver" = "$tauri_ver"
+          test "$cargo_ver" = "$shell_ver"
+          echo "version: $cargo_ver"

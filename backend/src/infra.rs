@@ -8,4 +8,10 @@ pub mod process;
 pub mod state_store;
 
 #[cfg(test)]
-mod tests;
+mod tests_http;
+#[cfg(test)]
+mod tests_install;
+#[cfg(test)]
+mod tests_process;
+#[cfg(test)]
+mod tests_workspace;
