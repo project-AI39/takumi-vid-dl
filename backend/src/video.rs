@@ -205,11 +205,11 @@ pub fn masked_argv(argv: &[OsString]) -> Vec<OsString> {
     let mut scanner = ArgScanner::new(argv);
 
     while let Some(arg) = scanner.next_token() {
-        if scanner.stopped() && arg.as_os_str() != OsStr::new("--") {
+        if arg.as_os_str() == OsStr::new("--") {
             out.push(arg.clone());
             continue;
         }
-        if arg.as_os_str() == OsStr::new("--") {
+        if scanner.stopped() {
             out.push(arg.clone());
             continue;
         }
