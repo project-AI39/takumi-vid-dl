@@ -94,10 +94,13 @@ jobs:
         run: |
           set -euo pipefail
           bin="./target/release/takumi-vid-dl-cli${{ matrix.ext }}"
+          # GitHub Actions の回線は YouTube の bot チェックに弾かれるため
+          # Android player client で検証する（取得・結合フロー自体は同一）。
+          args=(--no-playlist --retries 3 --fragment-retries 3 --extractor-args "youtube:player_client=android")
           mkdir -p dl-test
-          "$bin" --no-playlist --retries 3 --fragment-retries 3 -o "dl-test/%(id)s.%(ext)s" "https://youtu.be/klqi_h9FElc?si=40BlmU8yw_80vI3M"
-          "$bin" --no-playlist --retries 3 --fragment-retries 3 -o "dl-test/%(id)s.%(ext)s" "https://youtu.be/O0QDEXZhow4?si=CzW0eQs3QHnh5qpl"
-          "$bin" --no-playlist --retries 3 --fragment-retries 3 -o "dl-test/%(id)s.%(ext)s" "https://youtu.be/gaCi7jWsd6M?si=l4zBFswtjaKQa3k7"
+          "$bin" "${args[@]}" -o "dl-test/%(id)s.%(ext)s" "https://youtu.be/klqi_h9FElc?si=40BlmU8yw_80vI3M"
+          "$bin" "${args[@]}" -o "dl-test/%(id)s.%(ext)s" "https://youtu.be/O0QDEXZhow4?si=CzW0eQs3QHnh5qpl"
+          "$bin" "${args[@]}" -o "dl-test/%(id)s.%(ext)s" "https://youtu.be/gaCi7jWsd6M?si=l4zBFswtjaKQa3k7"
           ls -la dl-test
           test "$(ls -1 dl-test | wc -l)" -ge 3
 
@@ -109,7 +112,7 @@ jobs:
           set -euo pipefail
           bin="./target/release/takumi-vid-dl-cli${{ matrix.ext }}"
           mkdir -p dl-test-multi
-          "$bin" --no-playlist --retries 3 --fragment-retries 3 -o "dl-test-multi/%(id)s.%(ext)s" "https://youtu.be/SKvIyDB5FRU?si=cF2Jy072hzPKu5ks" "https://youtu.be/XI7Cxdj2pAQ?si=Tx_WkSQBXoyMD0EL"
+          "$bin" --no-playlist --retries 3 --fragment-retries 3 --extractor-args "youtube:player_client=android" -o "dl-test-multi/%(id)s.%(ext)s" "https://youtu.be/SKvIyDB5FRU?si=cF2Jy072hzPKu5ks" "https://youtu.be/XI7Cxdj2pAQ?si=Tx_WkSQBXoyMD0EL"
           ls -la dl-test-multi
           test "$(ls -1 dl-test-multi | wc -l)" -ge 2
 
