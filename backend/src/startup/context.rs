@@ -60,6 +60,14 @@ impl BootstrapPlan {
     }
 }
 
+/// 段階間の一時物。埋め手→読み手の対応は下表のとおり。
+/// `runtime_archive/download→checksum・extract` /
+/// `manifest+sums/download→checksum・extract` /
+/// `remote_tools/download,checksum→install` /
+/// `changed/plan初期+download,checksum→extract,install` /
+/// `stage_dir/extract→install` /
+/// `ytdlp_artifact+tag/download→install`。
+/// archive/tagなしは同一版確定で後段SKIPが正規。
 #[derive(Debug, Default)]
 pub struct BootstrapArtifacts {
     pub runtime_archive: Option<DownloadedFile>,
@@ -71,6 +79,22 @@ pub struct BootstrapArtifacts {
     pub ytdlp_current: bool,
     pub ytdlp_tag: Option<String>,
     pub ytdlp_artifact: Option<DownloadedFile>,
+}
+
+impl BootstrapArtifacts {
+    /// 版比較結果とplan確定済み欠落を合流し、変更集合へ反映する。合流点は1箇所。
+    pub fn merge_changed(
+        &mut self,
+        compared: Vec<Component>,
+        missing: &HashSet<Component>,
+    ) -> HashSet<Component> {
+        let changed: HashSet<Component> = compared
+            .into_iter()
+            .chain(missing.iter().copied())
+            .collect();
+        self.changed.extend(changed.iter().copied());
+        changed
+    }
 }
 
 #[derive(Debug)]

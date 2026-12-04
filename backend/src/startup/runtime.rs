@@ -246,14 +246,13 @@ pub async fn step_download(
     // 欠落は plan 確定済み（`ctx.plan.runtime.missing`）で、ここで再検出しない。
     let (manifest, sums, remote, zip_name, zip_url) =
         fetch_metadata(&ctx.workspace, &ctx.client).await?;
-    let mut changed: HashSet<Component> = verify::compare_components(&ctx.local_tools(), &remote)
-        .into_iter()
-        .collect();
-    changed.extend(ctx.plan.runtime.missing.iter().copied());
+    let changed = ctx.artifacts.merge_changed(
+        verify::compare_components(&ctx.local_tools(), &remote),
+        &ctx.plan.runtime.missing,
+    );
     ctx.artifacts.runtime_manifest = Some(manifest);
     ctx.artifacts.runtime_sums = Some(sums);
     ctx.artifacts.remote_tools = Some(remote.clone());
-    ctx.artifacts.changed.extend(changed.iter().copied());
     if changed.is_empty() {
         finalize_unchanged(&mut ctx.state, &remote, &changed, now);
         state_store::save_async(&ctx.workspace.state_path, &ctx.state).await?;
@@ -281,11 +280,10 @@ pub async fn step_checksum(
     };
     let tools = verify_runtime(manifest, sums, artifact, ctx.workspace.platform)?;
     // 欠落は plan 確定済みで、ここで再検出しない。
-    let changed: HashSet<Component> = verify::compare_components(&ctx.local_tools(), &tools)
-        .into_iter()
-        .chain(ctx.plan.runtime.missing.iter().copied())
-        .collect();
-    ctx.artifacts.changed.extend(changed.iter().copied());
+    let changed = ctx.artifacts.merge_changed(
+        verify::compare_components(&ctx.local_tools(), &tools),
+        &ctx.plan.runtime.missing,
+    );
     finalize_unchanged(&mut ctx.state, &tools, &changed, now);
     state_store::save_async(&ctx.workspace.state_path, &ctx.state).await?;
     ctx.artifacts.remote_tools = Some(tools);
