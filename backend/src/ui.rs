@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use time::OffsetDateTime;
 
-pub const VERSION: &str = "v0.2.0";
+pub const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 pub const ASCII_WIDTH: usize = 80;
 
 use anyhow::Result;

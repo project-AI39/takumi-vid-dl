@@ -1,4 +1,6 @@
 /// core の下位モデル。Stage / StageStatus / Outcome は framework に依存しない。
+/// CHK行ラベル対応: `Stage::label`（`os/runtime dl/...`）に対し
+/// RUNTIME行は `ResultKey::label`（`platform/runtime dir/...`）を使う。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum Stage {
     OsDetection,

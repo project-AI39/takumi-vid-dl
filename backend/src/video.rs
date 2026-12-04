@@ -273,6 +273,7 @@ pub fn command_display(path: &Path, argv: &[OsString]) -> String {
 /// 準備（配置確認・argv 構築・PATH 構築）と実行（子プロセス起動）を内部の 2 ステップで行う。
 /// 非ゼロ終了は `Err` ではなく `Ok(ExitStatus)` で返し、エラー理由の生成と
 /// `DownloadFinished` の発行は呼び出し側（`app`）が行う。
+/// temp所有: prepare→run→clearを内部で完結する。
 pub async fn execute(
     request: &DownloadRequest,
     workspace: &Workspace,

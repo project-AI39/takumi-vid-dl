@@ -1,6 +1,4 @@
 //! yt-dlp --help のパースと OptionEntry (Tauri GUI 用)。
-//!
-//! 旧 `src/ui/tui/options.rs` の pure logic を移植したもの。
 
 use std::path::Path;
 use std::process::Command;
