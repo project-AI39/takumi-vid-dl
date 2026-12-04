@@ -32,8 +32,13 @@ impl Default for DownloadRequest {
 }
 
 impl DownloadRequest {
+    /// 環境引数から入力を組み立てる。引数なしは bootstrap のみを意味する。
+    pub fn parse() -> Self {
+        Self::from_argv(std::env::args_os().skip(1))
+    }
+
     /// OS が渡した argv を解釈せず保持し、ランタイム既定値の要否だけを走査する。
-    /// `cli::Args::parse_from` と同一規則の単一実装。検出は最初の `--` までに限る。
+    /// 判定規則の単一実装。検出は最初の `--` までに限る。
     pub fn from_argv<I, T>(args: I) -> Self
     where
         I: IntoIterator<Item = T>,

@@ -2,25 +2,17 @@ mod app_tests {
     use std::ffi::OsString;
 
     use crate::app::download_request;
-    use crate::cli::Args;
-
-    // フル画面 TUI 無効化済み。
-    // #[test]
-    // fn bootstrap_failure_decides_tui_exit_code() { ... }
-
-    // フル画面 TUI 無効化済み。
-    // #[test]
-    // fn tui_mode_requires_no_args_and_both_streams_tty() { ... }
+    use crate::video::DownloadRequest;
 
     #[test]
     fn no_args_produce_no_download_request() {
-        assert!(download_request(Args::default()).is_none());
+        assert!(download_request(DownloadRequest::default()).is_none());
     }
 
     #[test]
     fn args_produce_request_with_runtime_flags() {
-        let args = Args::parse_from(["--no-playlist", "https://example.test/v"]);
-        let request = download_request(args).unwrap();
+        let request = DownloadRequest::from_argv(["--no-playlist", "https://example.test/v"]);
+        let request = download_request(request).unwrap();
         assert_eq!(
             request.argv,
             vec![
@@ -35,12 +27,12 @@ mod app_tests {
 
     #[test]
     fn user_runtime_specs_are_forwarded() {
-        let args = Args::parse_from([
+        let request = DownloadRequest::from_argv([
             "--no-js-runtimes",
             "--ffmpeg-location=/opt/ffmpeg",
             "https://example.test/v",
         ]);
-        let request = download_request(args).unwrap();
+        let request = download_request(request).unwrap();
         assert!(!request.wants_js_default);
         assert!(!request.wants_ffmpeg_default);
         assert!(request.wants_encoding_default);
@@ -49,8 +41,8 @@ mod app_tests {
 
     #[test]
     fn user_encoding_spec_is_forwarded() {
-        let args = Args::parse_from(["--encoding", "cp932", "https://example.test/v"]);
-        let request = download_request(args).unwrap();
+        let request = DownloadRequest::from_argv(["--encoding", "cp932", "https://example.test/v"]);
+        let request = download_request(request).unwrap();
         assert!(!request.wants_encoding_default);
         assert!(request.wants_js_default);
         assert!(request.wants_ffmpeg_default);

@@ -289,7 +289,7 @@ fn masked_argv_stops_at_separator() {
 }
 
 #[test]
-fn from_argv_detects_user_specs_like_cli() {
+fn from_argv_detects_user_specs() {
     let req = DownloadRequest::from_argv(["--js-runtimes", "bun", "https://example.test/v"]);
     assert!(!req.wants_js_default);
     assert!(req.wants_ffmpeg_default);
@@ -310,6 +310,120 @@ fn from_argv_detects_user_specs_like_cli() {
     let req =
         DownloadRequest::from_argv(["https://example.test/v", "--", "--paths", "temp:C:/tmp"]);
     assert!(req.wants_temp_paths_default);
+}
+
+#[test]
+fn from_argv_accepts_no_arguments() {
+    let req = DownloadRequest::from_argv(Vec::<OsString>::new());
+    assert!(req.argv.is_empty());
+    assert!(req.wants_js_default);
+    assert!(req.wants_ffmpeg_default);
+    assert!(req.wants_encoding_default);
+    assert!(req.wants_temp_paths_default);
+}
+
+#[test]
+fn from_argv_keeps_argv_verbatim() {
+    let argv: Vec<OsString> = [
+        "--no-playlist",
+        "-o",
+        "out.mp4",
+        "--",
+        "https://example.test/v",
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect();
+    let req = DownloadRequest::from_argv(argv.clone());
+    assert_eq!(req.argv, argv);
+    assert!(req.wants_js_default);
+    assert!(req.wants_ffmpeg_default);
+    assert!(req.wants_encoding_default);
+}
+
+#[test]
+fn from_argv_detects_js_runtime_specs() {
+    for spec in ["--js-runtimes", "--js-runtimes=bun", "--no-js-runtimes"] {
+        let req = DownloadRequest::from_argv([spec, "https://example.test/v"]);
+        assert!(!req.wants_js_default, "{spec}");
+        assert!(req.wants_ffmpeg_default, "{spec}");
+        assert!(req.wants_encoding_default, "{spec}");
+        assert_eq!(req.argv[0], OsString::from(spec));
+    }
+}
+
+#[test]
+fn from_argv_detects_ffmpeg_location_specs() {
+    for spec in ["--ffmpeg-location", "--ffmpeg-location=/opt/ffmpeg"] {
+        let req = DownloadRequest::from_argv([spec, "https://example.test/v"]);
+        assert!(!req.wants_ffmpeg_default, "{spec}");
+        assert!(req.wants_js_default, "{spec}");
+        assert!(req.wants_encoding_default, "{spec}");
+        assert_eq!(req.argv[0], OsString::from(spec));
+    }
+}
+
+#[test]
+fn from_argv_detects_encoding_specs() {
+    for spec in ["--encoding", "--encoding=cp932"] {
+        let req = DownloadRequest::from_argv([spec, "https://example.test/v"]);
+        assert!(!req.wants_encoding_default, "{spec}");
+        assert!(req.wants_js_default, "{spec}");
+        assert!(req.wants_ffmpeg_default, "{spec}");
+        assert_eq!(req.argv[0], OsString::from(spec));
+    }
+}
+
+#[test]
+fn from_argv_detects_temp_paths_specs() {
+    for spec in ["--paths=temp:C:/tmp", "-Ptemp:C:/tmp"] {
+        let req = DownloadRequest::from_argv([spec, "https://example.test/v"]);
+        assert!(!req.wants_temp_paths_default, "{spec}");
+        assert_eq!(req.argv[0], OsString::from(spec));
+    }
+    let req = DownloadRequest::from_argv(["--paths", "temp:C:/tmp", "https://example.test/v"]);
+    assert!(!req.wants_temp_paths_default);
+    let req = DownloadRequest::from_argv(["--paths", "home:C:/out", "https://example.test/v"]);
+    assert!(req.wants_temp_paths_default);
+}
+
+#[test]
+fn from_argv_stops_scan_at_separator() {
+    let req = DownloadRequest::from_argv([
+        "https://example.test/v",
+        "--",
+        "--js-runtimes",
+        "--ffmpeg-location",
+        "--encoding",
+    ]);
+    assert!(req.wants_js_default);
+    assert!(req.wants_ffmpeg_default);
+    assert!(req.wants_encoding_default);
+    assert_eq!(req.argv.len(), 5);
+}
+
+#[test]
+fn from_argv_preserves_invalid_unicode() {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = OsString::from_vec(vec![b'-', b'o', b' ', 0xff]);
+        let req = DownloadRequest::from_argv([bad.clone()]);
+        assert_eq!(req.argv, vec![bad]);
+        assert!(req.wants_js_default);
+        assert!(req.wants_ffmpeg_default);
+        assert!(req.wants_encoding_default);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt;
+        let bad = OsString::from_wide(&[0xd800]);
+        let req = DownloadRequest::from_argv([bad.clone()]);
+        assert_eq!(req.argv, vec![bad]);
+        assert!(req.wants_js_default);
+        assert!(req.wants_ffmpeg_default);
+        assert!(req.wants_encoding_default);
+    }
 }
 
 #[test]
