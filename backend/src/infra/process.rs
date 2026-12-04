@@ -31,6 +31,43 @@ pub async fn check_all(runtime: &RuntimePaths, platform: Platform) -> Result<Vec
     Ok(results)
 }
 
+/// 実行中プロセスの存在確認。同時起動した他プロセスの一時領域は削除しない。
+#[cfg(windows)]
+pub fn process_alive(pid: u32) -> bool {
+    unsafe {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn OpenProcess(
+                desired_access: u32,
+                inherit_handle: i32,
+                process_id: u32,
+            ) -> *mut std::ffi::c_void;
+            fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
+            fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+        }
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+        const WAIT_OBJECT_0: u32 = 0;
+        let handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let wait = WaitForSingleObject(handle, 0);
+        let _ = CloseHandle(handle);
+        // 終了済み PID でも OpenProcess は成功することがあるため、シグナル状態で判定する。
+        wait != WAIT_OBJECT_0 && wait != u32::MAX
+    }
+}
+
+#[cfg(unix)]
+pub fn process_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .arg("-0")
+        .arg(pid.to_string())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 /// 配置済み ffmpeg / ffprobe のディレクトリを PATH の先頭に置く。
 pub fn yt_dlp_path_env_from(runtime: &RuntimePaths, existing: Option<&OsStr>) -> Result<OsString> {
     let mut dirs = vec![runtime.ffmpeg_dir.clone()];

@@ -86,46 +86,10 @@ fn probe_writable(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 実行中プロセスの存在確認。同時起動した他プロセスの一時領域は削除しない。
-#[cfg(windows)]
-fn process_alive(pid: u32) -> bool {
-    unsafe {
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            fn OpenProcess(
-                desired_access: u32,
-                inherit_handle: i32,
-                process_id: u32,
-            ) -> *mut std::ffi::c_void;
-            fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
-            fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
-        }
-        const SYNCHRONIZE: u32 = 0x0010_0000;
-        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-        const WAIT_OBJECT_0: u32 = 0;
-        let handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
-            return false;
-        }
-        let wait = WaitForSingleObject(handle, 0);
-        let _ = CloseHandle(handle);
-        // 終了済み PID でも OpenProcess は成功することがあるため、シグナル状態で判定する。
-        wait != WAIT_OBJECT_0 && wait != u32::MAX
-    }
-}
-
-#[cfg(unix)]
-fn process_alive(pid: u32) -> bool {
-    std::process::Command::new("kill")
-        .arg("-0")
-        .arg(pid.to_string())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
 /// 終了済みプロセスが残した `run-*` / `task-*` だけを片付ける。
 /// 名前は現行の `<pid>` と旧形式の `<pid>-<nanos>` の両方に対応する。
 fn remove_stale_runs(temp_root: &Path) {
+    use crate::infra::process::process_alive;
     let Ok(entries) = std::fs::read_dir(temp_root) else {
         return;
     };
@@ -235,8 +199,9 @@ fn migrate_legacy(root: &Path, runtime_root: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
-    // 純粋検証を副作用より先に行い、前提欠落時は mkdir 前に失敗させる。
+/// パスのみを解決し、FSへの副作用を持たない。preview系から使う。
+pub fn resolve_paths(root: &Path, platform: Platform) -> Result<Workspace> {
+    // 純粋検証のみ行い、mkdir前に前提欠落時は失敗させる。
     let runtime_asset_name = runtime_asset(platform, RUNTIME_TAG);
     let ytdlp_asset_name = ytdlp_asset(platform);
     ensure!(
@@ -251,38 +216,12 @@ pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
     );
     ensure!(!YTDLP_SUMS.is_empty(), "yt-dlp checksum name is empty");
 
-    std::fs::create_dir_all(root)
-        .with_context(|| format!("cannot create executable directory: {}", root.display()))?;
-    ensure!(root.is_dir(), "executable parent is not a directory");
-    probe_writable(root)?;
-
     let app_root = root.join(".takumi-vid-dl");
     let runtime_root = app_root.join("runtime");
     let temp_root = app_root.join("tmp");
-    std::fs::create_dir_all(&runtime_root).with_context(|| {
-        format!(
-            "cannot create runtime directory: {}",
-            runtime_root.display()
-        )
-    })?;
-    std::fs::create_dir_all(&temp_root)
-        .with_context(|| format!("cannot create temporary directory: {}", temp_root.display()))?;
-    probe_writable(&app_root)?;
-    probe_writable(&runtime_root)?;
-    probe_writable(&temp_root)?;
-    migrate_legacy(root, &runtime_root)?;
-
-    remove_stale_runs(&temp_root);
-    // 実行用の一時ディレクトリは必要になった時点で作る（resolve_workspace では作らない）。
     let run_temp_root = temp_root.join(format!("run-{}", std::process::id()));
     let task_temp_root = task_temp_dir(&temp_root);
-
     let state_path = app_root.join("bootstrap-state.json");
-    if state_path.exists() {
-        ensure!(state_path.is_file(), "state path is not a file");
-        std::fs::read(&state_path)
-            .with_context(|| format!("state file is not readable: {}", state_path.display()))?;
-    }
 
     Ok(Workspace {
         root: root.to_path_buf(),
@@ -295,6 +234,70 @@ pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
         run_temp_root,
         task_temp_root,
     })
+}
+
+/// `resolve_paths` で得た配置に副作用（mkdir・probe・移行・掃除）を適用する。
+pub fn ensure_dirs(workspace: &Workspace) -> Result<()> {
+    let root = &workspace.root;
+    let runtime_root = &workspace.runtime_root;
+    let temp_root = &workspace.temp_root;
+
+    std::fs::create_dir_all(root)
+        .with_context(|| format!("cannot create executable directory: {}", root.display()))?;
+    ensure!(root.is_dir(), "executable parent is not a directory");
+    probe_writable(root)?;
+
+    std::fs::create_dir_all(runtime_root).with_context(|| {
+        format!(
+            "cannot create runtime directory: {}",
+            runtime_root.display()
+        )
+    })?;
+    std::fs::create_dir_all(temp_root)
+        .with_context(|| format!("cannot create temporary directory: {}", temp_root.display()))?;
+    probe_writable(&workspace.app_root)?;
+    probe_writable(runtime_root)?;
+    probe_writable(temp_root)?;
+    migrate_legacy(root, runtime_root)?;
+
+    remove_stale_runs(temp_root);
+
+    if workspace.state_path.exists() {
+        ensure!(workspace.state_path.is_file(), "state path is not a file");
+        std::fs::read(&workspace.state_path).with_context(|| {
+            format!(
+                "state file is not readable: {}",
+                workspace.state_path.display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
+pub fn discover(root: &Path, platform: Platform) -> Result<Workspace> {
+    let workspace = resolve_paths(root, platform)?;
+    ensure_dirs(&workspace)?;
+    Ok(workspace)
+}
+
+/// 実行ファイル位置から副作用なしで解決する。preview系から使う。
+pub fn from_exe() -> Result<Workspace> {
+    let executable = std::env::current_exe().context("cannot determine executable path")?;
+    let root = executable
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("executable has no parent directory"))?;
+    let detected = crate::core::layout::detect()?;
+    resolve_paths(root, detected)
+}
+
+/// 実行ファイル位置から副作用ありで解決する。bootstrap・実行系から使う。
+pub fn discover_from_exe() -> Result<Workspace> {
+    let executable = std::env::current_exe().context("cannot determine executable path")?;
+    let root = executable
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("executable has no parent directory"))?;
+    let detected = crate::core::layout::detect()?;
+    discover(root, detected)
 }
 
 impl Workspace {

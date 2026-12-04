@@ -1,9 +1,8 @@
 use std::io::{stderr, stdout};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use tokio::sync::watch;
 
-use crate::core::layout;
 use crate::core::progress::{EventSink, ProgressEvent, ProgressState};
 use crate::core::state::State;
 use crate::infra::workspace::Workspace;
@@ -24,12 +23,7 @@ impl EventSink for tokio::sync::watch::Sender<ProgressState> {
 pub async fn run() -> Result<()> {
     let request = video::DownloadRequest::parse();
 
-    let executable = std::env::current_exe().context("cannot determine executable path")?;
-    let root = executable
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("executable has no parent directory"))?;
-    let detected = layout::detect()?;
-    let workspace = workspace::discover(root, detected)?;
+    let workspace = workspace::discover_from_exe()?;
     let state = workspace::load(&workspace.state_path)?;
 
     run_cli(request, workspace, state).await

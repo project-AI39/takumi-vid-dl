@@ -50,10 +50,7 @@ impl crate::core::progress::EventSink for TauriEventSink {
 /// 実行ファイル位置から workspace を解決する単一経路。
 /// Tauri コマンドは直接 `discover` せず本関数を使う。
 fn resolve_workspace() -> Result<crate::infra::workspace::Workspace, String> {
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let root = executable.parent().ok_or("no parent")?.to_path_buf();
-    let detected = crate::core::layout::detect().map_err(|e| e.to_string())?;
-    crate::infra::workspace::discover(&root, detected).map_err(|e| e.to_string())
+    crate::infra::workspace::discover_from_exe().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -127,19 +124,14 @@ async fn run_ytdlp(argv: Vec<String>) -> Result<(), String> {
 }
 
 /// 実行時と同じ argv 生成ロジックで、実際に起動するコマンドを表示用文字列にする。
-/// workspace::discover の副作用（一時ディレクトリ作成）を避けるためパスのみを解決する。
+/// 副作用なしの `from_exe` でパスのみを解決する（mkdirしない）。
 #[tauri::command]
 async fn preview_ytdlp_command(argv: Vec<String>) -> Result<String, String> {
-    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let root = executable.parent().ok_or("no parent")?;
-    let platform = crate::core::layout::detect().map_err(|e| e.to_string())?;
-    let paths =
-        crate::core::layout::RuntimePaths::new(&root.join(".takumi-vid-dl").join("runtime"));
+    let workspace = crate::infra::workspace::from_exe().map_err(|e| e.to_string())?;
     let request =
         crate::video::DownloadRequest::from_argv(argv.into_iter().map(std::ffi::OsString::from));
-    let temp_root = workspace::task_temp_dir(&root.join(".takumi-vid-dl").join("tmp"));
-    let effective = crate::video::ytdlp_argv(&request, &paths, &temp_root);
-    let exe = paths.ytdlp_exe(platform);
+    let effective = crate::video::ytdlp_argv(&request, &workspace.paths, &workspace.task_temp_root);
+    let exe = workspace.paths.ytdlp_exe(workspace.platform);
     Ok(crate::video::command_display(&exe, &effective))
 }
 
