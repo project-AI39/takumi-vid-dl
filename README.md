@@ -12,7 +12,7 @@ Tauri 2 + Svelte 5 の GUI と、同じバイナリの CLI を統合した動画
 | `takumi-vid-dl`（引数なし） | GUI | Tauri ウィンドウが開き、画面の案内に沿ってダウンロードします |
 | `takumi-vid-dl <yt-dlp の引数...>` | CLI | 起動元コンソールに ASCII 追記行で PREFLIGHT とダウンロード結果を出力します |
 
-CLI は別のコンソールを開きません。GUI は起動時に継承したコンソールを非表示にします。
+CLI は別のコンソールを開きません（起動元の cmd / PowerShell / Terminal に出力します）。GUI はコンソールを生成しないため、ダブルクリック時に黒い画面は出ません。
 
 ## GUI
 
