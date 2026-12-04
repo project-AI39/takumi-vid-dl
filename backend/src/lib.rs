@@ -128,6 +128,7 @@ async fn template_path() -> Result<String, String> {
 }
 
 #[tauri::command]
+/// 管制順序は CLI 側 `app::run_cli` と同順（bootstrap→download→通知）。
 async fn bootstrap() -> Result<(), String> {
     let (sink, workspace, state, app) = prepare_bootstrap()?;
     crate::startup::run(&sink, workspace, state, crate::infra::http::client())

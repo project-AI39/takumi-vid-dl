@@ -343,8 +343,7 @@ async fn missing_runtime_artifacts_fail_checksum_stage() {
     assert!(plan.runtime_needed());
     let mut ctx =
         BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
-    let plan = ctx.plan.clone();
-    let result = Stage::execute(Stage::RuntimeChecksum, &plan, &mut ctx, now).await;
+    let result = Stage::execute(Stage::RuntimeChecksum, &mut ctx, now).await;
     assert!(
         matches!(result, Ok(Outcome::Skipped)),
         "missing archive means metadata-only path, must skip"
@@ -363,8 +362,7 @@ async fn missing_runtime_artifacts_fail_extract_stage() {
     let mut ctx =
         BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
     ctx.artifacts.changed.insert(Component::Node);
-    let plan = ctx.plan.clone();
-    let result = Stage::execute(Stage::RuntimeExtract, &plan, &mut ctx, now).await;
+    let result = Stage::execute(Stage::RuntimeExtract, &mut ctx, now).await;
     assert!(result.is_err(), "missing manifest must fail");
     assert!(result.unwrap_err().to_string().contains("missing"));
     let _ = std::fs::remove_dir_all(&workspace.root);
@@ -381,8 +379,7 @@ async fn missing_runtime_artifacts_fail_install_stage() {
     let mut ctx =
         BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
     ctx.artifacts.changed.insert(Component::Node);
-    let plan = ctx.plan.clone();
-    let result = Stage::execute(Stage::RuntimeInstall, &plan, &mut ctx, now).await;
+    let result = Stage::execute(Stage::RuntimeInstall, &mut ctx, now).await;
     assert!(result.is_err(), "missing stage dir must fail");
     assert!(result.unwrap_err().to_string().contains("missing"));
     let _ = std::fs::remove_dir_all(&workspace.root);
@@ -403,8 +400,7 @@ async fn missing_ytdlp_tag_fails_install_stage() {
         name: "yt-dlp.exe".into(),
         sha256: "00".into(),
     });
-    let plan = ctx.plan.clone();
-    let result = Stage::execute(Stage::YtdlpInstall, &plan, &mut ctx, now).await;
+    let result = Stage::execute(Stage::YtdlpInstall, &mut ctx, now).await;
     assert!(result.is_err(), "missing tag must fail");
     assert!(result.unwrap_err().to_string().contains("tag"));
     let _ = std::fs::remove_dir_all(&workspace.root);

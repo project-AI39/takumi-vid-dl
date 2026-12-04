@@ -30,6 +30,7 @@ pub async fn run() -> Result<()> {
 }
 
 /// bootstrap の後に download を実行する。出力は `Output` 1箇所へ集約する。
+/// 管制順序は GUI 側 `lib.rs` Tauri commands と同順（bootstrap→download→通知）。
 pub async fn run_cli(
     request: video::DownloadRequest,
     workspace: Workspace,

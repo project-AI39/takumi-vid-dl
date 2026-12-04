@@ -12,7 +12,7 @@ use crate::infra::http;
 use crate::infra::http::DownloadedFile;
 use crate::infra::paths::{self, Workspace};
 use crate::infra::state_store;
-use crate::startup::context::{BootstrapContext, BootstrapPlan};
+use crate::startup::context::BootstrapContext;
 
 const RELEASES_LATEST: &str =
     "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest";
@@ -123,13 +123,9 @@ pub async fn install_ytdlp(
 
 /// 各 Stage 腕の実体。`stages.rs` は分岐表だけを持ち、保存タイミングはここで保つ。
 /// 失敗時は `last_checked_at` を進めず、次回起動で再試行する。
-/// 計画は `BootstrapPlan::compute` で確定済みで、step側で欠落を再検出しない。
-pub async fn step_download(
-    ctx: &mut BootstrapContext,
-    plan: &BootstrapPlan,
-    now: OffsetDateTime,
-) -> Result<Outcome> {
-    if !plan.ytdlp_needed() {
+/// 計画は `ctx.plan` が正本で、step側で欠落を再検出しない。
+pub async fn step_download(ctx: &mut BootstrapContext, now: OffsetDateTime) -> Result<Outcome> {
+    if !ctx.plan.ytdlp_needed() {
         return Ok(Outcome::Skipped);
     }
     let installed = ctx

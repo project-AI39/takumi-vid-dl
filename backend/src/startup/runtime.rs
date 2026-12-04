@@ -14,7 +14,7 @@ use crate::infra::http::DownloadedFile;
 use crate::infra::install;
 use crate::infra::paths::{self, Workspace};
 use crate::infra::state_store;
-use crate::startup::context::{BootstrapContext, BootstrapPlan};
+use crate::startup::context::BootstrapContext;
 
 const RELEASE_API: &str =
     "https://api.github.com/repos/project-AI39/takumi-vid-dl/releases/tags/runtime-v1.0.0";
@@ -233,13 +233,9 @@ pub async fn install_staged(
 
 /// 各 Stage 腕の実体。`stages.rs` は分岐表だけを持ち、保存タイミングはここで保つ。
 /// 失敗時は `last_checked_at` を進めず、次回起動で再試行する。
-/// 計画は `BootstrapPlan::compute` で確定済みで、step側で欠落を再検出しない。
-pub async fn step_download(
-    ctx: &mut BootstrapContext,
-    plan: &BootstrapPlan,
-    now: OffsetDateTime,
-) -> Result<Outcome> {
-    if !plan.runtime_needed() {
+/// 計画は `ctx.plan` が正本で、step側で欠落を再検出しない。
+pub async fn step_download(ctx: &mut BootstrapContext, now: OffsetDateTime) -> Result<Outcome> {
+    if !ctx.plan.runtime_needed() {
         return Ok(Outcome::Skipped);
     }
     // メタ情報のみ先に取得する。同一版・欠落なしなら ZIP(221MB) を落とさない。
@@ -263,11 +259,7 @@ pub async fn step_download(
     Ok(Outcome::Done)
 }
 
-pub async fn step_checksum(
-    ctx: &mut BootstrapContext,
-    _plan: &BootstrapPlan,
-    now: OffsetDateTime,
-) -> Result<Outcome> {
+pub async fn step_checksum(ctx: &mut BootstrapContext, now: OffsetDateTime) -> Result<Outcome> {
     let Some(artifact) = ctx.artifacts.runtime_archive.as_ref() else {
         // メタ情報のみで確定済み（同一版）か、download が SKIP の場合。
         return Ok(Outcome::Skipped);
@@ -290,7 +282,7 @@ pub async fn step_checksum(
     Ok(Outcome::Done)
 }
 
-pub async fn step_extract(ctx: &mut BootstrapContext, _plan: &BootstrapPlan) -> Result<Outcome> {
+pub async fn step_extract(ctx: &mut BootstrapContext) -> Result<Outcome> {
     if ctx.artifacts.changed.is_empty() {
         return Ok(Outcome::Skipped);
     }
@@ -305,11 +297,7 @@ pub async fn step_extract(ctx: &mut BootstrapContext, _plan: &BootstrapPlan) -> 
     Ok(Outcome::Done)
 }
 
-pub async fn step_install(
-    ctx: &mut BootstrapContext,
-    _plan: &BootstrapPlan,
-    now: OffsetDateTime,
-) -> Result<Outcome> {
+pub async fn step_install(ctx: &mut BootstrapContext, now: OffsetDateTime) -> Result<Outcome> {
     if ctx.artifacts.changed.is_empty() {
         return Ok(Outcome::Skipped);
     }

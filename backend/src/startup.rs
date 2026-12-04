@@ -31,9 +31,9 @@ async fn run_steps(
             elapsed: started.elapsed(),
         };
         sink.emit(ProgressEvent::StepStarted { step });
-        let plan = ctx.plan.clone();
+        // 計画の正本は `ctx.plan`。step側で再検出せず、cloneもしない。
         let now = ctx.now;
-        let outcome = Stage::execute(step, &plan, ctx, now).await;
+        let outcome = Stage::execute(step, ctx, now).await;
         match outcome {
             Ok(Outcome::Done) => sink.emit(ProgressEvent::StepCompleted {
                 step,
