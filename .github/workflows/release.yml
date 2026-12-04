@@ -140,7 +140,7 @@ jobs:
           files=(dist/*)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
-            gh release edit "$TAG" --notes "$NOTES"
+            gh release edit "$TAG" --notes "$NOTES" --draft
           else
             gh release create "$TAG" "${files[@]}" \
               --draft \
