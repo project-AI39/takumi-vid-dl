@@ -68,10 +68,19 @@ pub fn extract_runtime(
     dest: &Path,
     changed: &HashSet<Component>,
 ) -> Result<()> {
+    const MAX_FILES: usize = 10_000;
+    const MAX_TOTAL_BYTES: u64 = 2_000_000_000;
     let file = File::open(archive_path).context("cannot open runtime ZIP")?;
     let mut archive = ZipArchive::new(file).context("invalid runtime ZIP")?;
+    anyhow::ensure!(
+        archive.len() <= MAX_FILES,
+        "runtime ZIP has too many entries: {}",
+        archive.len()
+    );
     let runtime_root = dest.join("runtime");
     fs::create_dir_all(&runtime_root)?;
+
+    let mut total: u64 = 0;
 
     for index in 0..archive.len() {
         let mut file = archive.by_index(index).context("cannot read ZIP entry")?;
@@ -106,9 +115,14 @@ pub fn extract_runtime(
             fs::create_dir_all(parent)?;
         }
         let mut output = File::create(&target).context("cannot create extracted file")?;
-        std::io::copy(&mut file, &mut output)?;
+        let copied = std::io::copy(&mut file, &mut output)?;
         output.flush()?;
         drop(output);
+        total = total.saturating_add(copied);
+        anyhow::ensure!(
+            total <= MAX_TOTAL_BYTES,
+            "runtime ZIP is too large: {total} bytes"
+        );
 
         #[cfg(unix)]
         if component.is_some()

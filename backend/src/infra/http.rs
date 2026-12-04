@@ -19,12 +19,17 @@ pub struct DownloadedFile {
 }
 
 pub const USER_AGENT_VALUE: &str = "takumi-vid-dl";
-const MAX_ATTEMPTS: u32 = 3;
-const BASE_DELAY: Duration = Duration::from_millis(200);
+const MAX_ATTEMPTS: u32 = 5;
+const BASE_DELAY: Duration = Duration::from_millis(500);
+/// サーバー指示の待機上限。GitHub のリセット時刻が遠い場合も無限待機しない。
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(300);
 
 #[derive(Debug)]
 pub enum FetchError {
-    Retryable(u16),
+    Retryable {
+        status: u16,
+        retry_after: Option<Duration>,
+    },
     Transport(String),
     Fatal(String),
 }
@@ -32,7 +37,20 @@ pub enum FetchError {
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FetchError::Retryable(status) => write!(f, "retryable HTTP status {status}"),
+            FetchError::Retryable {
+                status,
+                retry_after,
+            } => {
+                if let Some(delay) = retry_after {
+                    write!(
+                        f,
+                        "retryable HTTP status {status} (retry after {}s)",
+                        delay.as_secs()
+                    )
+                } else {
+                    write!(f, "retryable HTTP status {status}")
+                }
+            }
             FetchError::Transport(message) => write!(f, "transport error: {message}"),
             FetchError::Fatal(message) => write!(f, "fatal error: {message}"),
         }
@@ -44,7 +62,10 @@ impl std::error::Error for FetchError {}
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent(USER_AGENT_VALUE)
-        .timeout(Duration::from_secs(60))
+        // 小物(数KB)と大物(200MB超)で共有する。接続確立は10秒で打ち切り、
+        // 全体は低速回線でも 221MB が落とせるよう 10 分まで許容する。
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(600))
         .build()
         .expect("failed to build HTTP client")
 }
@@ -66,10 +87,13 @@ where
     for attempt in 0..max_attempts {
         match operation().await {
             Ok(value) => return Ok(value),
-            Err(error @ FetchError::Retryable(_)) => {
+            Err(error @ FetchError::Retryable { retry_after, .. }) => {
+                let backoff = base_delay * 2u32.pow(attempt);
+                // サーバー指示を優先し、なければ指数バックオフに従う。
+                let delay = retry_after.map_or(backoff, |hint| hint.max(backoff));
                 last_error = Some(error);
                 if attempt + 1 < max_attempts {
-                    tokio::time::sleep(base_delay * 2u32.pow(attempt)).await;
+                    tokio::time::sleep(delay).await;
                 }
             }
             Err(error) => return Err(anyhow!(error.to_string())),
@@ -80,6 +104,28 @@ where
             .map(|e| e.to_string())
             .unwrap_or_else(|| "retry failed".into())
     ))
+}
+
+/// `Retry-After: <秒>` と GitHub の `X-RateLimit-Reset: <epoch秒>` を読む。
+/// HTTP-date 形式は稀なため秒数指定のみ対応し、不明時は None を返す。
+fn retry_after_hint(response: &reqwest::Response) -> Option<Duration> {
+    if let Some(value) = response.headers().get(reqwest::header::RETRY_AFTER)
+        && let Ok(text) = value.to_str()
+        && let Ok(secs) = text.trim().parse::<u64>()
+    {
+        return Some(Duration::from_secs(secs).min(MAX_RETRY_AFTER));
+    }
+    if let Some(value) = response.headers().get("x-ratelimit-reset")
+        && let Ok(text) = value.to_str()
+        && let Ok(reset) = text.trim().parse::<i64>()
+    {
+        let now = time::OffsetDateTime::now_utc().unix_timestamp();
+        if reset > now {
+            let wait = (reset - now + 1).clamp(0, MAX_RETRY_AFTER.as_secs() as i64) as u64;
+            return Some(Duration::from_secs(wait));
+        }
+    }
+    None
 }
 
 async fn get_with_retry(client: &reqwest::Client, url: &str) -> Result<reqwest::Response> {
@@ -99,7 +145,11 @@ async fn get_with_retry(client: &reqwest::Client, url: &str) -> Result<reqwest::
             Ok(response) => {
                 let status = response.status().as_u16();
                 if is_retryable(status) {
-                    Err(FetchError::Retryable(status))
+                    let retry_after = retry_after_hint(&response);
+                    Err(FetchError::Retryable {
+                        status,
+                        retry_after,
+                    })
                 } else {
                     Err(FetchError::Fatal(format!("HTTP {status} for {url}")))
                 }
@@ -119,33 +169,53 @@ pub async fn fetch_json<T: DeserializeOwned>(url: &str, client: &reqwest::Client
         .with_context(|| format!("invalid JSON from {url}"))
 }
 
-/// 小さなテキスト資産をメモリ上に取得する。
+/// 小さなテキスト資産をメモリ上に取得する。10MB を超えたら中断する。
 pub async fn download_bytes(url: &str, client: &reqwest::Client) -> Result<Vec<u8>> {
+    const MAX_BYTES: u64 = 10_000_000;
     let mut response = get_with_retry(client, url).await?;
+    if let Some(total) = response.content_length() {
+        anyhow::ensure!(
+            total <= MAX_BYTES,
+            "response is too large: {total} bytes from {url}"
+        );
+    }
     let total = response.content_length();
-    let mut bytes = Vec::with_capacity(total.unwrap_or(0) as usize);
+    let mut bytes = Vec::with_capacity(total.unwrap_or(0).min(MAX_BYTES) as usize);
     while let Some(chunk) = response
         .chunk()
         .await
         .with_context(|| format!("stream failed: {url}"))?
     {
         bytes.extend_from_slice(&chunk);
+        anyhow::ensure!(
+            (bytes.len() as u64) <= MAX_BYTES,
+            "response is too large from {url}"
+        );
     }
     Ok(bytes)
 }
 
 /// 大きなバイナリを一時ファイルへ直接書き込み、取得中に SHA-256 を計算する。
+/// 1GB を超えたら中断する（現行のランタイム最大 250MB・yt-dlp 50MB に対する余裕）。
 pub async fn download_to_file(
     url: &str,
     client: &reqwest::Client,
     directory: &Path,
     name: &str,
 ) -> Result<DownloadedFile> {
+    const MAX_BYTES: u64 = 1_000_000_000;
     let mut response = get_with_retry(client, url).await?;
+    if let Some(total) = response.content_length() {
+        anyhow::ensure!(
+            total <= MAX_BYTES,
+            "response is too large: {total} bytes from {url}"
+        );
+    }
     tokio::fs::create_dir_all(directory).await?;
     let path = directory.join(name);
     let mut file = tokio::fs::File::create(&path).await?;
     let mut hasher = Sha256::new();
+    let mut total: u64 = 0;
 
     loop {
         let read = response
@@ -153,6 +223,8 @@ pub async fn download_to_file(
             .await
             .with_context(|| format!("stream failed: {url}"))?;
         let Some(chunk) = read else { break };
+        total = total.saturating_add(chunk.len() as u64);
+        anyhow::ensure!(total <= MAX_BYTES, "response is too large from {url}");
         tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await?;
         hasher.update(&chunk);
     }

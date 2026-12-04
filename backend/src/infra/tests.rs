@@ -38,7 +38,10 @@ mod http_tests {
             let count = counter.fetch_add(1, Ordering::SeqCst);
             async move {
                 if count < 2 {
-                    Err(FetchError::Retryable(503))
+                    Err(FetchError::Retryable {
+                        status: 503,
+                        retry_after: None,
+                    })
                 } else {
                     Ok(count)
                 }
@@ -56,7 +59,12 @@ mod http_tests {
         let counter = attempts.clone();
         let result = fetch_with_retry::<(), _, _>(3, Duration::from_millis(1), || {
             counter.fetch_add(1, Ordering::SeqCst);
-            async { Err(FetchError::Retryable(429)) }
+            async {
+                Err(FetchError::Retryable {
+                    status: 429,
+                    retry_after: None,
+                })
+            }
         })
         .await;
         assert!(result.is_err());

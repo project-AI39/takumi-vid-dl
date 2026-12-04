@@ -987,8 +987,10 @@ async fn missing_runtime_artifacts_fail_checksum_stage() {
         BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
     let plan = ctx.plan.clone();
     let result = Stage::execute(Stage::RuntimeChecksum, &plan, &mut ctx, now).await;
-    assert!(result.is_err(), "missing manifest must fail");
-    assert!(result.unwrap_err().to_string().contains("missing"));
+    assert!(
+        matches!(result, Ok(Outcome::Skipped)),
+        "missing archive means metadata-only path, must skip"
+    );
     let _ = std::fs::remove_dir_all(&workspace.root);
 }
 

@@ -18,16 +18,53 @@ use crate::startup::context::{BootstrapContext, BootstrapPlan};
 const RELEASE_API: &str =
     "https://api.github.com/repos/project-AI39/takumi-vid-dl/releases/tags/runtime-v1.0.0";
 
-/// Runtime の manifest とチェックサムを取得し、ZIP を一時ファイルへ保存する。
-pub async fn fetch_runtime(
+/// 配置済みバイナリの存在確認。バージョン一致でも欠落は更新対象にする。
+pub fn missing_components(workspace: &Workspace) -> HashSet<Component> {
+    let suffix = crate::core::layout::RuntimePaths::exe_suffix();
+    let mut missing = HashSet::new();
+    if !workspace
+        .paths
+        .node_dir
+        .join(format!("node{suffix}"))
+        .is_file()
+    {
+        missing.insert(Component::Node);
+    }
+    if !workspace
+        .paths
+        .ffmpeg_dir
+        .join(format!("ffmpeg{suffix}"))
+        .is_file()
+    {
+        missing.insert(Component::Ffmpeg);
+    }
+    if !workspace
+        .paths
+        .ffmpeg_dir
+        .join(format!("ffprobe{suffix}"))
+        .is_file()
+    {
+        missing.insert(Component::Ffprobe);
+    }
+    missing
+}
+
+/// Runtime のメタ情報だけを取得し、ZIP は取得しない。同一版なら通信は数KBで済む。
+pub async fn fetch_metadata(
     workspace: &Workspace,
     client: &reqwest::Client,
-) -> Result<(AggregateManifest, HashMap<String, String>, DownloadedFile)> {
+) -> Result<(
+    AggregateManifest,
+    HashMap<String, String>,
+    ToolVersions,
+    String,
+    String,
+)> {
     let release: Release = github::fetch(client, RELEASE_API)
         .await
         .context("failed to fetch runtime release")?;
     let zip_name = layout::runtime_asset(workspace.platform, workspace::RUNTIME_TAG);
-    let zip_url = github::asset_url(&release, &zip_name)?;
+    let zip_url = github::asset_url(&release, &zip_name)?.to_string();
     let sums_url = github::asset_url(&release, workspace::RUNTIME_SUMS)?;
     let manifest_url = github::asset_url(&release, workspace::RUNTIME_MANIFEST)?;
 
@@ -39,13 +76,53 @@ pub async fn fetch_runtime(
     let manifest: AggregateManifest =
         serde_json::from_slice(&manifest_bytes).context("invalid runtime manifest")?;
 
-    let artifact =
-        http::download_to_file(zip_url, client, &workspace.run_temp_root, &zip_name).await?;
-    Ok((manifest, sums, artifact))
+    let info = manifest
+        .platforms
+        .get(workspace.platform.id())
+        .ok_or_else(|| {
+            anyhow!(
+                "platform missing from manifest: {}",
+                workspace.platform.id()
+            )
+        })?;
+    // 集約 manifest の記述と SHA256SUMS ファイルを突き合わせ、不正な manifest での
+    // 更新隠し（ダウングレード隠蔽）を検出する。ZIP 実体が無くても検証できる。
+    let sums_hash = sums
+        .get(&zip_name)
+        .ok_or_else(|| anyhow!("checksum missing for {}", zip_name))?;
+    anyhow::ensure!(
+        sums_hash.eq_ignore_ascii_case(&info.sha256),
+        "manifest/sums mismatch for {zip_name}"
+    );
+    anyhow::ensure!(
+        !info.tools.node.is_empty(),
+        "manifest node version is empty"
+    );
+    anyhow::ensure!(
+        !info.tools.ffmpeg.is_empty(),
+        "manifest ffmpeg version is empty"
+    );
+    anyhow::ensure!(
+        !info.tools.ffprobe.is_empty(),
+        "manifest ffprobe version is empty"
+    );
+    let tools = info.tools.clone();
+    Ok((manifest, sums, tools, zip_name, zip_url))
+}
+
+/// ZIP 実体だけを取得する。メタ情報で変更ありと確定した時だけ呼ぶ。
+pub async fn fetch_archive(
+    workspace: &Workspace,
+    client: &reqwest::Client,
+    zip_url: &str,
+    zip_name: &str,
+) -> Result<DownloadedFile> {
+    http::download_to_file(zip_url, client, &workspace.run_temp_root, zip_name).await
 }
 
 /// リモートと同一版だったコンポーネントの `last_updated_at` を進める。
-/// 新版のコンポーネントは配置成功後にのみ確定するため、ここでは対象外とする。
+/// 成功確定時に呼ぶ。失敗時は呼ばず、次回起動で再試行できるようにする。
+/// `last_checked_at` も同時に進め、早期の mark_checked は行わない。
 pub fn finalize_unchanged(
     state: &mut State,
     tools: &ToolVersions,
@@ -56,6 +133,7 @@ pub fn finalize_unchanged(
         if changed.contains(&component) {
             continue;
         }
+        state::mark_checked(state, component, now);
         let version = match component {
             Component::Node => &tools.node,
             Component::Ffmpeg => &tools.ffmpeg,
@@ -145,6 +223,7 @@ pub async fn install_staged(
             _ => unreachable!(),
         };
         if changed.contains(&component) {
+            state::mark_checked(state, component, now);
             state::mark_updated(state, component, version, now);
         }
     }
@@ -152,45 +231,57 @@ pub async fn install_staged(
 }
 
 /// 各 Stage 腕の実体。`stages.rs` は分岐表だけを持ち、保存タイミングはここで保つ。
+/// 失敗時は `last_checked_at` を進めず、次回起動で再試行する。
+/// ファイル欠落時は plan が SKIP でも自己修復する。
 pub async fn step_download(
     ctx: &mut BootstrapContext,
     plan: &BootstrapPlan,
     now: OffsetDateTime,
 ) -> Result<Outcome> {
-    if !plan.runtime_needed {
+    let missing = missing_components(&ctx.workspace);
+    if !plan.runtime_needed && missing.is_empty() {
         return Ok(Outcome::Skipped);
     }
-    for component in Component::runtime_components() {
-        state::mark_checked(&mut ctx.state, component, now);
-    }
-    workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
-    let (manifest, sums, artifact) = fetch_runtime(&ctx.workspace, &ctx.client).await?;
+    // メタ情報のみ先に取得する。同一版・欠落なしなら ZIP(221MB) を落とさない。
+    let (manifest, sums, remote, zip_name, zip_url) =
+        fetch_metadata(&ctx.workspace, &ctx.client).await?;
+    let mut changed: HashSet<Component> = verify::compare_components(&ctx.local_tools(), &remote)
+        .into_iter()
+        .collect();
+    changed.extend(missing.iter().copied());
     ctx.artifacts.runtime_manifest = Some(manifest);
     ctx.artifacts.runtime_sums = Some(sums);
+    ctx.artifacts.remote_tools = Some(remote.clone());
+    ctx.artifacts.changed.extend(changed.iter().copied());
+    if changed.is_empty() {
+        finalize_unchanged(&mut ctx.state, &remote, &changed, now);
+        workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
+        return Ok(Outcome::Done);
+    }
+    let artifact = fetch_archive(&ctx.workspace, &ctx.client, &zip_url, &zip_name).await?;
     ctx.artifacts.runtime_archive = Some(artifact);
     Ok(Outcome::Done)
 }
 
 pub async fn step_checksum(
     ctx: &mut BootstrapContext,
-    plan: &BootstrapPlan,
+    _plan: &BootstrapPlan,
     now: OffsetDateTime,
 ) -> Result<Outcome> {
-    if !plan.runtime_needed {
+    let Some(artifact) = ctx.artifacts.runtime_archive.as_ref() else {
+        // メタ情報のみで確定済み（同一版）か、download が SKIP の場合。
         return Ok(Outcome::Skipped);
-    }
-    let (Some(manifest), Some(sums), Some(artifact)) = (
+    };
+    let (Some(manifest), Some(sums)) = (
         ctx.artifacts.runtime_manifest.as_ref(),
         ctx.artifacts.runtime_sums.as_ref(),
-        ctx.artifacts.runtime_archive.as_ref(),
     ) else {
-        return Err(anyhow!(
-            "runtime manifest, checksums, or archive is missing"
-        ));
+        return Err(anyhow!("runtime manifest or checksums are missing"));
     };
     let tools = verify_runtime(manifest, sums, artifact, ctx.workspace.platform)?;
     let changed: HashSet<Component> = verify::compare_components(&ctx.local_tools(), &tools)
         .into_iter()
+        .chain(missing_components(&ctx.workspace))
         .collect();
     ctx.artifacts.changed.extend(changed.iter().copied());
     finalize_unchanged(&mut ctx.state, &tools, &changed, now);
@@ -199,10 +290,7 @@ pub async fn step_checksum(
     Ok(Outcome::Done)
 }
 
-pub async fn step_extract(ctx: &mut BootstrapContext, plan: &BootstrapPlan) -> Result<Outcome> {
-    if !plan.runtime_needed {
-        return Ok(Outcome::Skipped);
-    }
+pub async fn step_extract(ctx: &mut BootstrapContext, _plan: &BootstrapPlan) -> Result<Outcome> {
     if ctx.artifacts.changed.is_empty() {
         return Ok(Outcome::Skipped);
     }
@@ -219,12 +307,9 @@ pub async fn step_extract(ctx: &mut BootstrapContext, plan: &BootstrapPlan) -> R
 
 pub async fn step_install(
     ctx: &mut BootstrapContext,
-    plan: &BootstrapPlan,
+    _plan: &BootstrapPlan,
     now: OffsetDateTime,
 ) -> Result<Outcome> {
-    if !plan.runtime_needed {
-        return Ok(Outcome::Skipped);
-    }
     if ctx.artifacts.changed.is_empty() {
         return Ok(Outcome::Skipped);
     }

@@ -61,7 +61,9 @@ pub async fn fetch_ytdlp(
 }
 
 /// リリース側と同一版だと確認できたときに state を確定する。
+/// 成功確定時に呼ぶ。失敗時は呼ばず、次回起動で再試行できるようにする。
 pub fn finalize_current(state: &mut State, tag: &str, now: OffsetDateTime) {
+    state::mark_checked(state, Component::Ytdlp, now);
     state::mark_updated(state, Component::Ytdlp, tag, now);
 }
 
@@ -108,21 +110,27 @@ pub async fn install_ytdlp(
         .await
         .context("yt-dlp install task failed")??;
 
+    state::mark_checked(state, Component::Ytdlp, now);
     state::mark_updated(state, Component::Ytdlp, tag, now);
     workspace::save_async(&workspace.state_path, state).await
 }
 
 /// 各 Stage 腕の実体。`stages.rs` は分岐表だけを持ち、保存タイミングはここで保つ。
+/// 失敗時は `last_checked_at` を進めず、次回起動で再試行する。
+/// バイナリ欠落時は plan が SKIP でも自己修復する。
 pub async fn step_download(
     ctx: &mut BootstrapContext,
     plan: &BootstrapPlan,
     now: OffsetDateTime,
 ) -> Result<Outcome> {
-    if !plan.ytdlp_needed {
+    let binary_missing = !ctx
+        .workspace
+        .paths
+        .ytdlp_exe(ctx.workspace.platform)
+        .is_file();
+    if !plan.ytdlp_needed && !binary_missing {
         return Ok(Outcome::Skipped);
     }
-    state::mark_checked(&mut ctx.state, Component::Ytdlp, now);
-    workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
     let installed = ctx
         .state
         .component(Component::Ytdlp)

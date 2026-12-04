@@ -57,6 +57,9 @@ async fn orchestrate_with<S: EventSink, R: PhaseRunner<Context = BootstrapContex
     let started = Instant::now();
     let now = OffsetDateTime::now_utc();
     let plan = BootstrapPlan::compute(&state, now);
+    // 同時起動した別プロセスの配置と混ざらないよう、全体をロックで直列化する。
+    // ロック取得の前に run_temp だけ作り、配置自体はロック内で行う。
+    let _lock = crate::infra::lock::BootstrapLock::acquire(&workspace.app_root).await?;
     workspace.ensure_run_temp()?;
     let mut ctx = BootstrapContext::new(state, workspace, client, plan, now);
 

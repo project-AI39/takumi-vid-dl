@@ -1,6 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -14,10 +15,9 @@ async fn run_version(tool: Tool, path: &Path) -> Result<String> {
     let mut cmd = Command::new(path);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
-    let output = cmd
-        .args(tool.args())
-        .output()
+    let output = tokio::time::timeout(Duration::from_secs(30), cmd.args(tool.args()).output())
         .await
+        .with_context(|| format!("{} timed out: {}", tool.name(), path.display()))?
         .with_context(|| format!("cannot start {}", path.display()))?;
     process_output(tool, output)
 }
