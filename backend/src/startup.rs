@@ -14,7 +14,7 @@ use crate::core::progress::{
 };
 use crate::core::state::State;
 use crate::core::versions;
-use crate::infra::workspace::Workspace;
+use crate::infra::paths::Workspace;
 
 pub use context::{BootstrapContext, BootstrapPlan};
 

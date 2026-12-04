@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use crate::core::layout::{Platform, RuntimePaths};
 use crate::core::state::Component;
+use crate::infra::fs_setup::discover;
 use crate::infra::http::{
     FetchError, client, download_bytes, download_to_file, fetch_with_retry, is_retryable,
 };
 use crate::infra::install::{extract_runtime, install_atomic};
-use crate::infra::workspace::{discover, task_temp_dir};
+use crate::infra::paths::task_temp_dir;
 mod http_tests {
 
     use super::*;

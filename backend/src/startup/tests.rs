@@ -1,9 +1,9 @@
 use super::*;
 use crate::core::layout;
 use crate::core::state::{self, Component, State};
+use crate::infra::fs_setup;
 use crate::infra::http;
 use crate::infra::http::DownloadedFile;
-use crate::infra::workspace;
 use time::OffsetDateTime;
 
 /// テスト用の workspace を保持し、panic を含む終了時に必ずルートを削除する。
@@ -16,7 +16,7 @@ impl TestRoot {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        Self(workspace::discover(&root, layout::detect().unwrap()).unwrap())
+        Self(fs_setup::discover(&root, layout::detect().unwrap()).unwrap())
     }
 
     fn workspace(&self) -> &Workspace {
@@ -198,7 +198,7 @@ mod ytdlp_tests {
         let source = root.join("yt-dlp.exe");
         std::fs::write(&source, b"binary").unwrap();
         let workspace =
-            crate::infra::workspace::discover(&root.join("app"), Platform::WindowsX64).unwrap();
+            crate::infra::fs_setup::discover(&root.join("app"), Platform::WindowsX64).unwrap();
 
         install_from_file(&source, &sha256_hex(b"binary"), "yt-dlp.exe", &workspace).unwrap();
         assert_eq!(
@@ -216,7 +216,7 @@ mod state_finalize_tests {
     use super::*;
     use crate::core::layout::Platform;
     use crate::core::verify::ToolVersions;
-    use crate::infra::workspace::discover;
+    use crate::infra::fs_setup::discover;
     use crate::startup::runtime::{finalize_unchanged, install_staged};
     use crate::startup::ytdlp::finalize_current;
     use std::collections::HashSet;

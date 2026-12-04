@@ -6,8 +6,8 @@ use anyhow::{Result, ensure};
 
 use crate::core::layout::RuntimePaths;
 use crate::core::output::LineSink;
+use crate::infra::paths::Workspace;
 use crate::infra::process;
-use crate::infra::workspace::Workspace;
 
 /// yt-dlp へ渡す argv と、ランタイム既定値の要否を保持する入力。
 #[derive(Clone, Debug)]

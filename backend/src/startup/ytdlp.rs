@@ -10,7 +10,8 @@ use crate::core::verify;
 use crate::infra::github;
 use crate::infra::http;
 use crate::infra::http::DownloadedFile;
-use crate::infra::workspace::{self, Workspace};
+use crate::infra::paths::{self, Workspace};
+use crate::infra::state_store;
 use crate::startup::context::{BootstrapContext, BootstrapPlan};
 
 const RELEASES_LATEST: &str =
@@ -40,7 +41,7 @@ pub async fn fetch_ytdlp(
     let sums_asset = release
         .assets
         .iter()
-        .find(|value| value.name == workspace::YTDLP_SUMS)
+        .find(|value| value.name == paths::YTDLP_SUMS)
         .ok_or_else(|| anyhow!("yt-dlp SHA2-256SUMS asset is missing"))?;
     let checksums = http::download_bytes(&sums_asset.browser_download_url, client).await?;
     let checksums_text = String::from_utf8(checksums).context("checksums are not UTF-8")?;
@@ -117,7 +118,7 @@ pub async fn install_ytdlp(
 
     state::mark_checked(state, Component::Ytdlp, now);
     state::mark_updated(state, Component::Ytdlp, tag, now);
-    workspace::save_async(&workspace.state_path, state).await
+    state_store::save_async(&workspace.state_path, state).await
 }
 
 /// 各 Stage 腕の実体。`stages.rs` は分岐表だけを持ち、保存タイミングはここで保つ。
@@ -140,7 +141,7 @@ pub async fn step_download(
     ctx.artifacts.ytdlp_current = artifact.is_none();
     if ctx.artifacts.ytdlp_current {
         finalize_current(&mut ctx.state, &tag, now);
-        workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
+        state_store::save_async(&ctx.workspace.state_path, &ctx.state).await?;
     }
     ctx.artifacts.ytdlp_artifact = artifact;
     ctx.artifacts.ytdlp_tag = Some(tag);

@@ -63,7 +63,7 @@ mod layout_tests {
 mod state_tests {
 
     use super::*;
-    use crate::infra::workspace::{load, save};
+    use crate::infra::state_store::{load, save};
     use std::path::PathBuf;
     use time::Duration;
 
@@ -541,7 +541,7 @@ mod progress_tests {
 
     #[test]
     fn context_slots_carry_stage_outputs() {
-        let workspace = crate::infra::workspace::discover(
+        let workspace = crate::infra::fs_setup::discover(
             &std::env::temp_dir().join(format!("progress-ctx-{}", std::process::id())),
             crate::core::layout::detect().unwrap(),
         )

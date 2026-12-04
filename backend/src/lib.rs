@@ -6,7 +6,7 @@ pub mod ui;
 pub mod video;
 
 use crate::core::progress::ProgressEvent;
-use crate::infra::workspace;
+use crate::infra::state_store;
 use serde::Serialize;
 use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter};
@@ -48,8 +48,8 @@ impl crate::core::progress::EventSink for TauriEventSink {
 
 /// 実行ファイル位置から workspace を解決する単一経路。
 /// Tauri コマンドは直接 `discover` せず本関数を使う。
-fn resolve_workspace() -> Result<crate::infra::workspace::Workspace, String> {
-    crate::infra::workspace::discover_from_exe().map_err(|e| e.to_string())
+fn resolve_workspace() -> Result<crate::infra::paths::Workspace, String> {
+    crate::infra::fs_setup::discover_from_exe().map_err(|e| e.to_string())
 }
 
 fn app_handle() -> Result<AppHandle, String> {
@@ -59,7 +59,7 @@ fn app_handle() -> Result<AppHandle, String> {
 fn prepare_bootstrap() -> Result<
     (
         TauriEventSink,
-        crate::infra::workspace::Workspace,
+        crate::infra::paths::Workspace,
         crate::core::state::State,
         AppHandle,
     ),
@@ -68,11 +68,11 @@ fn prepare_bootstrap() -> Result<
     let app = app_handle()?;
     let sink = TauriEventSink { app: app.clone() };
     let workspace = resolve_workspace()?;
-    let state = workspace::load(&workspace.state_path).map_err(|e| e.to_string())?;
+    let state = state_store::load(&workspace.state_path).map_err(|e| e.to_string())?;
     Ok((sink, workspace, state, app))
 }
 
-fn prepare_run() -> Result<(TauriLineSink, crate::infra::workspace::Workspace), String> {
+fn prepare_run() -> Result<(TauriLineSink, crate::infra::paths::Workspace), String> {
     let app = app_handle()?;
     let sink = TauriLineSink { app };
     let workspace = resolve_workspace()?;
@@ -119,7 +119,7 @@ async fn load_templates() -> Result<Vec<String>, String> {
 
 #[tauri::command]
 async fn template_path() -> Result<String, String> {
-    let workspace = crate::infra::workspace::from_exe().map_err(|e| e.to_string())?;
+    let workspace = crate::infra::paths::from_exe().map_err(|e| e.to_string())?;
     Ok(workspace
         .app_root
         .join("templates.txt")
@@ -152,7 +152,7 @@ async fn run_ytdlp(argv: Vec<String>) -> Result<(), String> {
 /// 副作用なしの `from_exe` でパスのみを解決する（mkdirしない）。
 #[tauri::command]
 async fn preview_ytdlp_command(argv: Vec<String>) -> Result<String, String> {
-    let workspace = crate::infra::workspace::from_exe().map_err(|e| e.to_string())?;
+    let workspace = crate::infra::paths::from_exe().map_err(|e| e.to_string())?;
     let request =
         crate::video::DownloadRequest::from_argv(argv.into_iter().map(std::ffi::OsString::from));
     let effective = crate::video::ytdlp_argv(&request, &workspace.paths, &workspace.task_temp_root);

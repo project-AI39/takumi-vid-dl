@@ -5,11 +5,11 @@ use tokio::sync::watch;
 
 use crate::core::progress::{EventSink, ProgressEvent, ProgressState};
 use crate::core::state::State;
-use crate::infra::workspace::Workspace;
-use crate::startup;
-
+use crate::infra::fs_setup;
 use crate::infra::http;
-use crate::infra::workspace;
+use crate::infra::paths::Workspace;
+use crate::infra::state_store;
+use crate::startup;
 use crate::ui;
 use crate::video;
 
@@ -23,8 +23,8 @@ impl EventSink for tokio::sync::watch::Sender<ProgressState> {
 pub async fn run() -> Result<()> {
     let request = video::DownloadRequest::parse();
 
-    let workspace = workspace::discover_from_exe()?;
-    let state = workspace::load(&workspace.state_path)?;
+    let workspace = fs_setup::discover_from_exe()?;
+    let state = state_store::load(&workspace.state_path)?;
 
     run_cli(request, workspace, state).await
 }

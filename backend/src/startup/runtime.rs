@@ -12,7 +12,8 @@ use crate::infra::github::{self, Release};
 use crate::infra::http;
 use crate::infra::http::DownloadedFile;
 use crate::infra::install;
-use crate::infra::workspace::{self, Workspace};
+use crate::infra::paths::{self, Workspace};
+use crate::infra::state_store;
 use crate::startup::context::{BootstrapContext, BootstrapPlan};
 
 const RELEASE_API: &str =
@@ -63,10 +64,10 @@ pub async fn fetch_metadata(
     let release: Release = github::fetch(client, RELEASE_API)
         .await
         .context("failed to fetch runtime release")?;
-    let zip_name = layout::runtime_asset(workspace.platform, workspace::RUNTIME_TAG);
+    let zip_name = layout::runtime_asset(workspace.platform, paths::RUNTIME_TAG);
     let zip_url = github::asset_url(&release, &zip_name)?.to_string();
-    let sums_url = github::asset_url(&release, workspace::RUNTIME_SUMS)?;
-    let manifest_url = github::asset_url(&release, workspace::RUNTIME_MANIFEST)?;
+    let sums_url = github::asset_url(&release, paths::RUNTIME_SUMS)?;
+    let manifest_url = github::asset_url(&release, paths::RUNTIME_MANIFEST)?;
 
     let sums_bytes = http::download_bytes(sums_url, client).await?;
     let sums_text = String::from_utf8(sums_bytes).context("runtime checksums are not UTF-8")?;
@@ -227,7 +228,7 @@ pub async fn install_staged(
             state::mark_updated(state, component, version, now);
         }
     }
-    workspace::save_async(&workspace.state_path, state).await
+    state_store::save_async(&workspace.state_path, state).await
 }
 
 /// 各 Stage 腕の実体。`stages.rs` は分岐表だけを持ち、保存タイミングはここで保つ。
@@ -255,7 +256,7 @@ pub async fn step_download(
     ctx.artifacts.changed.extend(changed.iter().copied());
     if changed.is_empty() {
         finalize_unchanged(&mut ctx.state, &remote, &changed, now);
-        workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
+        state_store::save_async(&ctx.workspace.state_path, &ctx.state).await?;
         return Ok(Outcome::Done);
     }
     let artifact = fetch_archive(&ctx.workspace, &ctx.client, &zip_url, &zip_name).await?;
@@ -286,7 +287,7 @@ pub async fn step_checksum(
         .collect();
     ctx.artifacts.changed.extend(changed.iter().copied());
     finalize_unchanged(&mut ctx.state, &tools, &changed, now);
-    workspace::save_async(&ctx.workspace.state_path, &ctx.state).await?;
+    state_store::save_async(&ctx.workspace.state_path, &ctx.state).await?;
     ctx.artifacts.remote_tools = Some(tools);
     Ok(Outcome::Done)
 }

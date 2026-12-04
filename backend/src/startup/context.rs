@@ -7,7 +7,7 @@ use crate::core::state::{self, Component};
 use crate::core::verify::{AggregateManifest, ToolVersions};
 use crate::core::versions::VersionLine;
 use crate::infra::http::DownloadedFile;
-use crate::infra::workspace::Workspace;
+use crate::infra::paths::Workspace;
 
 /// runtime 側の確定計画。時刻要否と欠落を起動時に一括確定する。
 #[derive(Clone, Debug, Default)]
