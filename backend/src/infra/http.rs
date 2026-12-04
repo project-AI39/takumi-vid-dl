@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
-use reqwest::header::USER_AGENT;
+use reqwest::header::{ACCEPT, AUTHORIZATION, USER_AGENT};
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
@@ -84,12 +84,17 @@ where
 
 async fn get_with_retry(client: &reqwest::Client, url: &str) -> Result<reqwest::Response> {
     fetch_with_retry(MAX_ATTEMPTS, BASE_DELAY, || async {
-        match client
-            .get(url)
-            .header(USER_AGENT, USER_AGENT_VALUE)
-            .send()
-            .await
-        {
+        let mut request = client.get(url).header(USER_AGENT, USER_AGENT_VALUE);
+        // CI などで GITHUB_TOKEN が渡された場合だけ GitHub API に認証を付ける。
+        if url.starts_with("https://api.github.com/") {
+            request = request.header(ACCEPT, "application/vnd.github+json");
+            if let Ok(token) = std::env::var("GITHUB_TOKEN")
+                && !token.is_empty()
+            {
+                request = request.header(AUTHORIZATION, format!("Bearer {token}"));
+            }
+        }
+        match request.send().await {
             Ok(response) if response.status().is_success() => Ok(response),
             Ok(response) => {
                 let status = response.status().as_u16();

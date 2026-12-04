@@ -60,6 +60,8 @@ jobs:
         run: cargo build --manifest-path backend/Cargo.toml
 
       - name: CLI smoke test
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           bin="target/debug/takumi-vid-dl"
