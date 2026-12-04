@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core'
   import { listen } from '@tauri-apps/api/event'
   import { onMount } from 'svelte'
-  import AppShell from '$lib/components/layout/AppShell.svelte'
+  import AppShell from '$lib/AppShell.svelte'
   import { ArrowDown, ArrowLeft, Check, LoaderCircle } from '@lucide/svelte'
 
   interface Props {

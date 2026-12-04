@@ -1,6 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core'
-  import AppShell from '$lib/components/layout/AppShell.svelte'
+  import AppShell from '$lib/AppShell.svelte'
   import { ArrowLeft, Folder, FolderOpen, Link, Play, Terminal } from '@lucide/svelte'
 
   interface Props {

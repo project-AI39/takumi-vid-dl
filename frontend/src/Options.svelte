@@ -2,7 +2,7 @@
   import { invoke } from '@tauri-apps/api/core'
   import { openUrl } from '@tauri-apps/plugin-opener'
   import { onMount } from 'svelte'
-  import AppShell from '$lib/components/layout/AppShell.svelte'
+  import AppShell from '$lib/AppShell.svelte'
   import { ArrowRight, ExternalLink, Layers, List, Plus, Search, X } from '@lucide/svelte'
 
   interface Props {
