@@ -159,6 +159,8 @@ npm --prefix frontend run check
 npm --prefix frontend run build
 ```
 
+テスト配置方針：入力系は `video/tests.rs` へ集約し、機能ごとの `tests.rs`（`app` / `startup` / `infra` / `core` / `ui` / `video`）に置く。`--help` のような1モジュール完結の純粋関数のみモジュール内 `#[cfg(test)]` を使う。
+
 ### ビルドモード
 
 | モード | コマンド | 説明 |
