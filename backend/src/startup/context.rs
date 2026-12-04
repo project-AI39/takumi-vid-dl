@@ -9,22 +9,54 @@ use crate::core::versions::VersionLine;
 use crate::infra::http::DownloadedFile;
 use crate::infra::workspace::Workspace;
 
-#[derive(Clone, Debug)]
+/// runtime 側の確定計画。時刻要否と欠落を起動時に一括確定する。
+#[derive(Clone, Debug, Default)]
+pub struct RuntimePlan {
+    pub check_due: bool,
+    pub missing: HashSet<Component>,
+}
+
+/// yt-dlp 側の確定計画。
+#[derive(Clone, Debug, Default)]
+pub struct YtdlpPlan {
+    pub check_due: bool,
+    pub missing: bool,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct BootstrapPlan {
-    pub runtime_needed: bool,
-    pub ytdlp_needed: bool,
+    pub runtime: RuntimePlan,
+    pub ytdlp: YtdlpPlan,
 }
 
 impl BootstrapPlan {
-    pub fn compute(state: &crate::core::state::State, now: OffsetDateTime) -> Self {
-        let runtime_needed = Component::runtime_components()
+    /// 時刻＋実在確認を一括確定する。step側で再検出しない。
+    pub fn compute(
+        state: &crate::core::state::State,
+        workspace: &Workspace,
+        now: OffsetDateTime,
+    ) -> Self {
+        let check_due = Component::runtime_components()
             .iter()
             .any(|component| state::needs_check(state, *component, now));
-        let ytdlp_needed = state::needs_check(state, Component::Ytdlp, now);
+        let missing = crate::startup::runtime::missing_components(workspace);
+        let ytdlp_due = state::needs_check(state, Component::Ytdlp, now);
+        let ytdlp_missing = crate::startup::ytdlp::binary_missing(workspace);
         Self {
-            runtime_needed,
-            ytdlp_needed,
+            runtime: RuntimePlan { check_due, missing },
+            ytdlp: YtdlpPlan {
+                check_due: ytdlp_due,
+                missing: ytdlp_missing,
+            },
         }
+    }
+
+    pub fn runtime_needed(&self) -> bool {
+        self.runtime.check_due || !self.runtime.missing.is_empty()
+    }
+
+    pub fn ytdlp_needed(&self) -> bool {
+        self.ytdlp.check_due || self.ytdlp.missing
     }
 }
 
@@ -60,12 +92,17 @@ impl BootstrapContext {
         plan: BootstrapPlan,
         now: OffsetDateTime,
     ) -> Self {
+        // plan 確定時点の missing を変更集合の初期値にする。
+        let mut artifacts = BootstrapArtifacts::default();
+        artifacts
+            .changed
+            .extend(plan.runtime.missing.iter().copied());
         Self {
             state,
             workspace,
             client,
             plan,
-            artifacts: BootstrapArtifacts::default(),
+            artifacts,
             versions: None,
             now,
         }

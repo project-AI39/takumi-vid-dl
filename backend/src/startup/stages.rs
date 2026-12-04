@@ -8,6 +8,9 @@ use crate::startup::{runtime, ytdlp};
 
 impl Stage {
     /// 分岐表。各腕の実体は `runtime::step_*` / `ytdlp::step_*` にある。
+    /// 内部と表示の対応: `Done` → `[ OK ]`（検証済み、実体DLの有無問わず）、
+    /// `Skipped` → `[ SKIP ]`（期限内かつ欠落なし）。
+    /// 計画は `BootstrapPlan::compute` で確定済みで、step側で再検出しない。
     pub async fn execute(
         stage: Stage,
         plan: &BootstrapPlan,

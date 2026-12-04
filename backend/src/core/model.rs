@@ -62,6 +62,9 @@ pub enum StageStatus {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Outcome {
+    /// 検証済み。実体DLの有無は問わない（メタ情報のみ確定を含む）。
+    /// 表示は `[ OK ]` に写像される。
     Done,
+    /// 期限内で実在確認済みのため何もしない。表示は `[ SKIP ]`。
     Skipped,
 }

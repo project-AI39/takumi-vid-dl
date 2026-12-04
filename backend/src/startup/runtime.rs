@@ -232,23 +232,23 @@ pub async fn install_staged(
 
 /// 各 Stage 腕の実体。`stages.rs` は分岐表だけを持ち、保存タイミングはここで保つ。
 /// 失敗時は `last_checked_at` を進めず、次回起動で再試行する。
-/// ファイル欠落時は plan が SKIP でも自己修復する。
+/// 計画は `BootstrapPlan::compute` で確定済みで、step側で欠落を再検出しない。
 pub async fn step_download(
     ctx: &mut BootstrapContext,
     plan: &BootstrapPlan,
     now: OffsetDateTime,
 ) -> Result<Outcome> {
-    let missing = missing_components(&ctx.workspace);
-    if !plan.runtime_needed && missing.is_empty() {
+    if !plan.runtime_needed() {
         return Ok(Outcome::Skipped);
     }
     // メタ情報のみ先に取得する。同一版・欠落なしなら ZIP(221MB) を落とさない。
+    // 欠落は plan 確定済み（`ctx.plan.runtime.missing`）で、ここで再検出しない。
     let (manifest, sums, remote, zip_name, zip_url) =
         fetch_metadata(&ctx.workspace, &ctx.client).await?;
     let mut changed: HashSet<Component> = verify::compare_components(&ctx.local_tools(), &remote)
         .into_iter()
         .collect();
-    changed.extend(missing.iter().copied());
+    changed.extend(ctx.plan.runtime.missing.iter().copied());
     ctx.artifacts.runtime_manifest = Some(manifest);
     ctx.artifacts.runtime_sums = Some(sums);
     ctx.artifacts.remote_tools = Some(remote.clone());
@@ -279,9 +279,10 @@ pub async fn step_checksum(
         return Err(anyhow!("runtime manifest or checksums are missing"));
     };
     let tools = verify_runtime(manifest, sums, artifact, ctx.workspace.platform)?;
+    // 欠落は plan 確定済みで、ここで再検出しない。
     let changed: HashSet<Component> = verify::compare_components(&ctx.local_tools(), &tools)
         .into_iter()
-        .chain(missing_components(&ctx.workspace))
+        .chain(ctx.plan.runtime.missing.iter().copied())
         .collect();
     ctx.artifacts.changed.extend(changed.iter().copied());
     finalize_unchanged(&mut ctx.state, &tools, &changed, now);

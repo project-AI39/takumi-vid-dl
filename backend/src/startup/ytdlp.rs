@@ -16,6 +16,11 @@ use crate::startup::context::{BootstrapContext, BootstrapPlan};
 const RELEASES_LATEST: &str =
     "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest";
 
+/// バイナリ欠落の有無。plan 確定時にだけ呼び、step側で再検出しない。
+pub fn binary_missing(workspace: &Workspace) -> bool {
+    !workspace.paths.ytdlp_exe(workspace.platform).is_file()
+}
+
 /// release を確認し、必要なら binary を一時ファイルへ取得してハッシュを検証する。
 /// インストール済みで更新が無い場合は `None` を返す。
 pub async fn fetch_ytdlp(
@@ -117,18 +122,13 @@ pub async fn install_ytdlp(
 
 /// 各 Stage 腕の実体。`stages.rs` は分岐表だけを持ち、保存タイミングはここで保つ。
 /// 失敗時は `last_checked_at` を進めず、次回起動で再試行する。
-/// バイナリ欠落時は plan が SKIP でも自己修復する。
+/// 計画は `BootstrapPlan::compute` で確定済みで、step側で欠落を再検出しない。
 pub async fn step_download(
     ctx: &mut BootstrapContext,
     plan: &BootstrapPlan,
     now: OffsetDateTime,
 ) -> Result<Outcome> {
-    let binary_missing = !ctx
-        .workspace
-        .paths
-        .ytdlp_exe(ctx.workspace.platform)
-        .is_file();
-    if !plan.ytdlp_needed && !binary_missing {
+    if !plan.ytdlp_needed() {
         return Ok(Outcome::Skipped);
     }
     let installed = ctx

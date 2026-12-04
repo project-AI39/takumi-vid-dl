@@ -724,7 +724,7 @@ async fn cleanup_removes_temporary_artifacts() {
     let workspace = root.workspace();
     let artifacts = InjectedArtifacts::new(workspace);
 
-    let plan = BootstrapPlan::compute(&State::default(), OffsetDateTime::now_utc());
+    let plan = BootstrapPlan::compute(&State::default(), workspace, OffsetDateTime::now_utc());
     let mut ctx = BootstrapContext::new(
         State::default(),
         workspace.clone(),
@@ -765,17 +765,41 @@ async fn cleanup_runs_after_success_and_failure() {
 
 #[test]
 fn plan_is_computed_from_state_once() {
+    let root = TestRoot::new("plan-once");
+    let workspace = root.workspace();
     let now = OffsetDateTime::now_utc();
     let mut state = State::default();
-    let plan = BootstrapPlan::compute(&state, now);
-    assert!(plan.runtime_needed);
-    assert!(plan.ytdlp_needed);
+    let plan = BootstrapPlan::compute(&state, workspace, now);
+    assert!(plan.runtime_needed());
+    assert!(plan.ytdlp_needed());
+    // 時刻だけ進めても欠落がある限り必要のまま。
     for component in Component::all() {
         state::mark_checked(&mut state, component, now);
     }
-    let settled = BootstrapPlan::compute(&state, now);
-    assert!(!settled.runtime_needed);
-    assert!(!settled.ytdlp_needed);
+    let still = BootstrapPlan::compute(&state, workspace, now);
+    assert!(still.runtime_needed());
+    assert!(still.ytdlp_needed());
+    // 配置済みバイナリを用意すれば期限内は不要になる。
+    for dir in [&workspace.paths.node_dir, &workspace.paths.ffmpeg_dir] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::create_dir_all(&workspace.paths.ytdlp_dir).unwrap();
+    let suffix = crate::core::layout::RuntimePaths::exe_suffix();
+    std::fs::write(workspace.paths.node_dir.join(format!("node{suffix}")), b"x").unwrap();
+    std::fs::write(
+        workspace.paths.ffmpeg_dir.join(format!("ffmpeg{suffix}")),
+        b"x",
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.paths.ffmpeg_dir.join(format!("ffprobe{suffix}")),
+        b"x",
+    )
+    .unwrap();
+    std::fs::write(workspace.paths.ytdlp_exe(workspace.platform), b"x").unwrap();
+    let settled = BootstrapPlan::compute(&state, workspace, now);
+    assert!(!settled.runtime_needed());
+    assert!(!settled.ytdlp_needed());
 }
 
 mod ytdlp_tests {
@@ -981,8 +1005,8 @@ async fn missing_runtime_artifacts_fail_checksum_stage() {
     let workspace = root.workspace();
     let state = State::default();
     let now = time::OffsetDateTime::now_utc();
-    let plan = BootstrapPlan::compute(&state, now);
-    assert!(plan.runtime_needed);
+    let plan = BootstrapPlan::compute(&state, workspace, now);
+    assert!(plan.runtime_needed());
     let mut ctx =
         BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
     let plan = ctx.plan.clone();
@@ -1000,8 +1024,8 @@ async fn missing_runtime_artifacts_fail_extract_stage() {
     let workspace = root.workspace();
     let state = State::default();
     let now = time::OffsetDateTime::now_utc();
-    let plan = BootstrapPlan::compute(&state, now);
-    assert!(plan.runtime_needed);
+    let plan = BootstrapPlan::compute(&state, workspace, now);
+    assert!(plan.runtime_needed());
     let mut ctx =
         BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
     ctx.artifacts.changed.insert(Component::Node);
@@ -1018,8 +1042,8 @@ async fn missing_runtime_artifacts_fail_install_stage() {
     let workspace = root.workspace();
     let state = State::default();
     let now = time::OffsetDateTime::now_utc();
-    let plan = BootstrapPlan::compute(&state, now);
-    assert!(plan.runtime_needed);
+    let plan = BootstrapPlan::compute(&state, workspace, now);
+    assert!(plan.runtime_needed());
     let mut ctx =
         BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
     ctx.artifacts.changed.insert(Component::Node);
@@ -1036,8 +1060,8 @@ async fn missing_ytdlp_tag_fails_install_stage() {
     let workspace = root.workspace();
     let state = State::default();
     let now = time::OffsetDateTime::now_utc();
-    let plan = BootstrapPlan::compute(&state, now);
-    assert!(plan.ytdlp_needed);
+    let plan = BootstrapPlan::compute(&state, workspace, now);
+    assert!(plan.ytdlp_needed());
     let mut ctx =
         BootstrapContext::new(state, workspace.clone(), reqwest::Client::new(), plan, now);
     ctx.artifacts.ytdlp_artifact = Some(crate::infra::http::DownloadedFile {

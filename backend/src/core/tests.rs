@@ -548,6 +548,7 @@ mod progress_tests {
         .unwrap();
         let plan = crate::startup::BootstrapPlan::compute(
             &crate::core::state::State::default(),
+            &workspace,
             time::OffsetDateTime::now_utc(),
         );
         let mut ctx = BootstrapContext::new(
@@ -559,7 +560,8 @@ mod progress_tests {
         );
         assert!(ctx.artifacts.runtime_archive.is_none());
         assert!(ctx.artifacts.runtime_manifest.is_none());
-        assert!(ctx.artifacts.changed.is_empty());
+        // fresh workspace は欠落ありのため plan 由来の初期値が入る。
+        assert_eq!(ctx.artifacts.changed, ctx.plan.runtime.missing);
         assert!(ctx.artifacts.ytdlp_artifact.is_none());
         assert!(ctx.versions.is_none());
 
