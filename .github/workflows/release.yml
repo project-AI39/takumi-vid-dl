@@ -1,0 +1,128 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft release tag
+        type: string
+        required: true
+        default: v0.2.0
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            binary: takumi-vid-dl.exe
+            asset: takumi-vid-dl-windows-x64.zip
+          - os: ubuntu-latest
+            binary: takumi-vid-dl
+            asset: takumi-vid-dl-linux-x64.zip
+          - os: macos-latest
+            binary: takumi-vid-dl
+            asset: takumi-vid-dl-macos-arm64.zip
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Build frontend
+        run: npm --prefix frontend run build
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      - name: Build release binary
+        run: cargo build --release --manifest-path backend/Cargo.toml
+
+      - name: CLI smoke test
+        run: |
+          set -euo pipefail
+          "./target/release/${{ matrix.binary }}" --version | tee cli-output.txt
+          grep -q "TAKUMI VID DL" cli-output.txt
+          grep -q "PREFLIGHT" cli-output.txt
+          grep -q "COMMAND" cli-output.txt
+
+      - name: Package binary and README
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            powershell -NoProfile -Command "Compress-Archive -Force -Path 'target/release/${{ matrix.binary }}','README.md' -DestinationPath '${{ matrix.asset }}'"
+          else
+            zip -j "${{ matrix.asset }}" "target/release/${{ matrix.binary }}" README.md
+          fi
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          files=(dist/*)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" \
+              --draft \
+              --title "$TAG" \
+              --notes "Manual release build from ${GITHUB_SHA:0:7}."
+          fi
