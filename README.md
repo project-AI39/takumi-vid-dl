@@ -193,7 +193,7 @@ Windows / Linux / macOS の3 OS で次の検証を行います。
 - CLI バイナリ `takumi-vid-dl-cli` に `--version` を渡して PREFLIGHT・COMMAND の出力を検証
 
 `.github/workflows/release.yml` は手動起動で、タグ指定で draft release を作ります。
-3 OS で release ビルドし、スモークの後にリリースバイナリでテスト動画3件を実際にダウンロードして成功を確認します。
+3 OS で release ビルドし、スモークの後にリリースバイナリでテスト動画のダウンロードを検証します（単体3件＋複数URL同時指定2件）。
 
 ```text
 gh workflow run verify-cli.yml --ref main

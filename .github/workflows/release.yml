@@ -101,6 +101,18 @@ jobs:
           ls -la dl-test
           test "$(ls -1 dl-test | wc -l)" -ge 3
 
+      - name: Download test videos (multiple URLs at once)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          bin="./target/release/takumi-vid-dl-cli${{ matrix.ext }}"
+          mkdir -p dl-test-multi
+          "$bin" --no-playlist --retries 3 --fragment-retries 3 -o "dl-test-multi/%(id)s.%(ext)s" "https://youtu.be/SKvIyDB5FRU?si=cF2Jy072hzPKu5ks" "https://youtu.be/XI7Cxdj2pAQ?si=Tx_WkSQBXoyMD0EL"
+          ls -la dl-test-multi
+          test "$(ls -1 dl-test-multi | wc -l)" -ge 2
+
       - name: Package both binaries and README
         run: |
           set -euo pipefail
