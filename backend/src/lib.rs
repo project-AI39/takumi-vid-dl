@@ -1,7 +1,6 @@
 pub mod app;
 pub mod core;
 pub mod infra;
-pub mod phase;
 pub mod startup;
 pub mod ui;
 pub mod video;
@@ -53,6 +52,49 @@ fn resolve_workspace() -> Result<crate::infra::workspace::Workspace, String> {
     crate::infra::workspace::discover_from_exe().map_err(|e| e.to_string())
 }
 
+fn app_handle() -> Result<AppHandle, String> {
+    APP_HANDLE.get().cloned().ok_or("app handle not set".into())
+}
+
+fn prepare_bootstrap() -> Result<
+    (
+        TauriEventSink,
+        crate::infra::workspace::Workspace,
+        crate::core::state::State,
+        AppHandle,
+    ),
+    String,
+> {
+    let app = app_handle()?;
+    let sink = TauriEventSink { app: app.clone() };
+    let workspace = resolve_workspace()?;
+    let state = workspace::load(&workspace.state_path).map_err(|e| e.to_string())?;
+    Ok((sink, workspace, state, app))
+}
+
+fn prepare_run() -> Result<(TauriLineSink, crate::infra::workspace::Workspace), String> {
+    let app = app_handle()?;
+    let sink = TauriLineSink { app };
+    let workspace = resolve_workspace()?;
+    Ok((sink, workspace))
+}
+
+fn ensure_templates(path: &std::path::Path) -> Result<(), String> {
+    if path.exists() {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let sample = concat!(
+        "you can add template at .takumi-vid-dl/templates.txt \n",
+        "# you can add coment like this.\n",
+        "--no-playlist -f best -o \"%(title)s.%(ext)s\"\n",
+        "-f \"bv*+ba/b\" -o \"%(title).200B [%(id)s].%(ext)s\" --no-continue --sleep-requests 2 --sleep-interval 3 --max-sleep-interval 8 --remux-video mp4/mkv --embed-metadata --embed-thumbnail --convert-thumbnails png\n",
+    );
+    std::fs::write(path, sample).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn fetch_ytdlp_help() -> Result<Vec<crate::core::help::OptionEntry>, String> {
     let workspace = resolve_workspace()?;
@@ -65,18 +107,7 @@ async fn fetch_ytdlp_help() -> Result<Vec<crate::core::help::OptionEntry>, Strin
 async fn load_templates() -> Result<Vec<String>, String> {
     let workspace = resolve_workspace()?;
     let path = workspace.app_root.join("templates.txt");
-    if !path.exists() {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let sample = concat!(
-            "you can add template at .takumi-vid-dl/templates.txt \n",
-            "# you can add coment like this.\n",
-            "--no-playlist -f best -o \"%(title)s.%(ext)s\"\n",
-            "-f \"bv*+ba/b\" -o \"%(title).200B [%(id)s].%(ext)s\" --no-continue --sleep-requests 2 --sleep-interval 3 --max-sleep-interval 8 --remux-video mp4/mkv --embed-metadata --embed-thumbnail --convert-thumbnails png\n",
-        );
-        std::fs::write(&path, sample).map_err(|e| e.to_string())?;
-    }
+    ensure_templates(&path)?;
     let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let lines: Vec<String> = text
         .lines()
@@ -99,10 +130,7 @@ async fn template_path() -> Result<String, String> {
 
 #[tauri::command]
 async fn bootstrap() -> Result<(), String> {
-    let app = APP_HANDLE.get().cloned().ok_or("app handle not set")?;
-    let sink = TauriEventSink { app: app.clone() };
-    let workspace = resolve_workspace()?;
-    let state = workspace::load(&workspace.state_path).map_err(|e| e.to_string())?;
+    let (sink, workspace, state, app) = prepare_bootstrap()?;
     crate::startup::run(&sink, workspace, state, crate::infra::http::client())
         .await
         .map_err(|e| e.to_string())?;
@@ -112,9 +140,7 @@ async fn bootstrap() -> Result<(), String> {
 
 #[tauri::command]
 async fn run_ytdlp(argv: Vec<String>) -> Result<(), String> {
-    let app = APP_HANDLE.get().cloned().ok_or("app handle not set")?;
-    let sink = TauriLineSink { app: app.clone() };
-    let workspace = resolve_workspace()?;
+    let (sink, workspace) = prepare_run()?;
     let request =
         crate::video::DownloadRequest::from_argv(argv.into_iter().map(std::ffi::OsString::from));
     crate::video::execute(&request, &workspace, &sink)

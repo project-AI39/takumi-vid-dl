@@ -8,7 +8,7 @@ use crate::core::versions::{Tool, VersionLine};
 use crate::infra::http;
 use crate::infra::http::DownloadedFile;
 use crate::infra::workspace;
-use crate::phase::PhaseRunner;
+use crate::startup::PhaseRunner;
 use std::cell::{Cell, RefCell};
 use tokio::sync::watch;
 
