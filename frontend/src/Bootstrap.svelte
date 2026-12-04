@@ -44,6 +44,7 @@
     VersionCheck: 'Version check',
   }
 
+  // backend Stage::description が正本。表示短縮は意図的で文言一致は求めない。
   const STAGE_DESCRIPTIONS: Record<string, string> = {
     OsDetection: 'detect host platform',
     RuntimeDownload: 'fetch portable Node.js',

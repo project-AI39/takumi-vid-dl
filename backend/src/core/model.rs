@@ -37,6 +37,7 @@ impl Stage {
     }
 
     pub fn description(self) -> &'static str {
+        // GUI表示は Bootstrap.svelte の STAGE_DESCRIPTIONS を参照。文言一致は求めず件数のみCI guard。
         match self {
             Stage::OsDetection => "detecting host platform",
             Stage::RuntimeDownload => "downloading runtime archive",
