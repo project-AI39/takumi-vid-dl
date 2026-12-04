@@ -125,7 +125,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
           NOTES: |
-            ## takumi-vid-dl v0.2.0
+            ## takumi-vid-dl ${{ inputs.tag }}
 
             - Flat, Windows 10-style GUI with four steps: PREFLIGHT / OPTIONS / URLs / DOWNLOAD
             - Two binaries in one ZIP: `takumi-vid-dl` opens the GUI, `takumi-vid-dl-cli <yt-dlp args>` runs in the console
