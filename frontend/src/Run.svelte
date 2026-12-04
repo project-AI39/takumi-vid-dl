@@ -49,7 +49,8 @@
     ]
   }
 
-  /** A directly edited command already contains the executable and the defaults. */
+  /** A directly edited command already contains the executable and the defaults.
+   * 実行ファイル名は backend `RuntimePaths::ytdlp_exe` の実名と対応する。 */
   function finalArgv(): string[] {
     if (!commandEdited) return buildArgv()
     const tokens = tokenize(commandText)
