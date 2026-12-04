@@ -31,6 +31,65 @@ impl Default for DownloadRequest {
     }
 }
 
+/// `--` 区切りを意識した argv 走査。`from_argv` と `masked_argv` で共用する。
+/// `--` 自体は token として返し、以後 `stopped()` が真になる。
+/// `--paths` / `-P` の値取り出しは `take_next_raw()` で行い、区切り解釈をしない。
+pub(crate) struct ArgScanner<'a> {
+    args: &'a [OsString],
+    pos: usize,
+    stopped: bool,
+}
+
+impl<'a> ArgScanner<'a> {
+    pub fn new(args: &'a [OsString]) -> Self {
+        Self {
+            args,
+            pos: 0,
+            stopped: false,
+        }
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped
+    }
+
+    pub fn next_token(&mut self) -> Option<&'a OsString> {
+        if self.pos >= self.args.len() {
+            return None;
+        }
+        let arg = &self.args[self.pos];
+        self.pos += 1;
+        if !self.stopped && arg.as_os_str() == OsStr::new("--") {
+            self.stopped = true;
+        }
+        Some(arg)
+    }
+
+    pub fn take_next_raw(&mut self) -> Option<&'a OsString> {
+        if self.pos >= self.args.len() {
+            return None;
+        }
+        let arg = &self.args[self.pos];
+        self.pos += 1;
+        Some(arg)
+    }
+}
+
+/// `--paths` / `-P` の4形から temp 値を取り出す。該当なしは `None`。
+/// 値が必要な形（`--paths` / `-P` 単独）のときだけ `take_next` を呼ぶ。
+fn temp_value(text: &str, take_next: impl FnOnce() -> Option<String>) -> Option<String> {
+    if let Some(value) = text.strip_prefix("--paths=") {
+        return Some(value.to_string());
+    }
+    if text == "--paths" || text == "-P" {
+        return take_next();
+    }
+    if let Some(value) = text.strip_prefix("-P").filter(|_| !text.starts_with("--")) {
+        return Some(value.to_string());
+    }
+    None
+}
+
 impl DownloadRequest {
     /// 環境引数から入力を組み立てる。引数なしは bootstrap のみを意味する。
     pub fn parse() -> Self {
@@ -49,9 +108,9 @@ impl DownloadRequest {
         let mut wants_ffmpeg_default = true;
         let mut wants_encoding_default = true;
         let mut wants_temp_paths_default = true;
-        let mut iter = argv.iter();
+        let mut scanner = ArgScanner::new(&argv);
 
-        while let Some(arg) = iter.next() {
+        while let Some(arg) = scanner.next_token() {
             if arg.as_os_str() == OsStr::new("--") {
                 break;
             }
@@ -70,17 +129,11 @@ impl DownloadRequest {
             }
 
             // --paths / -P は home と temp を併用できる。temp が明示された時だけ既定を止める。
-            let temp_value: Option<String> = if let Some(value) = text.strip_prefix("--paths=") {
-                Some(value.to_string())
-            } else if text == "--paths" || text == "-P" {
-                iter.next()
+            let temp_value = temp_value(&text, || {
+                scanner
+                    .take_next_raw()
                     .map(|value| value.to_string_lossy().into_owned())
-            } else if let Some(value) = text.strip_prefix("-P").filter(|_| !text.starts_with("--"))
-            {
-                Some(value.to_string())
-            } else {
-                None
-            };
+            });
             if temp_value.is_some_and(|value| value.contains("temp:")) {
                 wants_temp_paths_default = false;
             }
@@ -149,31 +202,23 @@ const MASKED_PREFIX: [&str; 5] = [
 /// 表示用 argv だけをマスクする。実行用 argv は変更しない。
 pub fn masked_argv(argv: &[OsString]) -> Vec<OsString> {
     let mut out = Vec::with_capacity(argv.len());
-    let mut index = 0;
-    let mut stopped = false;
+    let mut scanner = ArgScanner::new(argv);
 
-    while index < argv.len() {
-        let arg = &argv[index];
-        if stopped {
+    while let Some(arg) = scanner.next_token() {
+        if scanner.stopped() && arg.as_os_str() != OsStr::new("--") {
             out.push(arg.clone());
-            index += 1;
             continue;
         }
         if arg.as_os_str() == OsStr::new("--") {
-            stopped = true;
             out.push(arg.clone());
-            index += 1;
             continue;
         }
 
         let text = arg.to_string_lossy();
         if MASKED_EXACT.contains(&text.as_ref()) {
             out.push(arg.clone());
-            if index + 1 < argv.len() {
+            if scanner.take_next_raw().is_some() {
                 out.push(OsString::from(PRIVATE));
-                index += 2;
-            } else {
-                index += 1;
             }
             continue;
         }
@@ -202,7 +247,6 @@ pub fn masked_argv(argv: &[OsString]) -> Vec<OsString> {
             }
         }
         out.push(masked.unwrap_or_else(|| arg.clone()));
-        index += 1;
     }
     out
 }
