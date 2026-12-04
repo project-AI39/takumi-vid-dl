@@ -1,18 +1,18 @@
 # takumi-vid-dl
 
-Tauri 2 + Svelte 5 の GUI と、同じバイナリの CLI を統合した動画ダウンローダーです。
+Tauri 2 + Svelte 5 の GUI と、共通コードからビルドした CLI を同梱した動画ダウンローダーです。
 起動時にポータブルな Node.js / FFmpeg / yt-dlp を検証・配置し、配置済みの yt-dlp で動画をダウンロードします。
 
 ## 起動モード
 
-**引数の有無で動作が切り替わります。**
+**用途ごとにバイナリが分かれています。処理は共通コード（`app_lib`）を呼びます。**
 
 | 起動方法 | モード | 動作 |
 |---|---|---|
-| `takumi-vid-dl`（引数なし） | GUI | Tauri ウィンドウが開き、画面の案内に沿ってダウンロードします |
-| `takumi-vid-dl <yt-dlp の引数...>` | CLI | 起動元コンソールに ASCII 追記行で PREFLIGHT とダウンロード結果を出力します |
+| `takumi-vid-dl` | GUI | Tauri ウィンドウが開き、画面の案内に沿ってダウンロードします |
+| `takumi-vid-dl-cli <yt-dlp の引数...>` | CLI | 起動元コンソールに ASCII 追記行で PREFLIGHT とダウンロード結果を出力します |
 
-CLI は別のコンソールを開きません（起動元の cmd / PowerShell / Terminal に出力します）。GUI はコンソールを生成しないため、ダブルクリック時に黒い画面は出ません。
+GUI はコンソールを生成しないため、ダブルクリック時に黒い画面は出ません。CLI はコンソール用バイナリなので、PowerShell / cmd / Terminal から普通に起動でき、終了まで待ちます。`takumi-vid-dl` に引数を渡しても GUI が開きます。
 
 ## GUI
 
@@ -32,7 +32,7 @@ CLI は別のコンソールを開きません（起動元の cmd / PowerShell /
 ## CLI
 
 ```text
-takumi-vid-dl <yt-dlp の引数...>
+takumi-vid-dl-cli <yt-dlp の引数...>
 ```
 
 引数は yt-dlp と同じ形式 `yt-dlp [OPTIONS] [--] URL [URL...]` で指定します。シェル文字列に組み直さず、そのまま yt-dlp へ渡します。
@@ -149,7 +149,7 @@ yt-dlp が `WARNING` だけを出して exit 0 の場合、CLI の終了コー�
 
 ## 開発
 
-単一バイナリ `takumi-vid-dl`（GUI/CLI 両モード）が `target/debug/` に出ます。
+2つのバイナリ `takumi-vid-dl`（GUI）と `takumi-vid-dl-cli`（CLI）が `target/debug/` に出ます。両者は共通の `app_lib` を呼ぶ薄いエントリーポイントです。
 root `Cargo.toml` はビルド成果物を出さない virtual manifest です（Rust は `backend/` 単一 package）。
 
 ```text
@@ -172,19 +172,19 @@ Tauri の hook (`beforeDevCommand` / `beforeBuildCommand`) は repo root から�
 ### 実行
 
 ```text
-# GUI モード（引数なし）
+# GUI（引数なし）
 ./target/debug/takumi-vid-dl.exe        # Windows
 ./target/debug/takumi-vid-dl            # Linux / macOS
 
-# CLI モード（引数あり）
-./target/debug/takumi-vid-dl.exe --version
-./target/debug/takumi-vid-dl --version
+# CLI（引数あり）
+./target/debug/takumi-vid-dl-cli.exe --version
+./target/debug/takumi-vid-dl-cli --version
 ```
 
 ## CI
 
 `.github/workflows/verify-cli.yml` は手動起動（`workflow_dispatch`）です。
-Windows / Linux / macOS の3 OS で frontend ビルドと `cargo build` を行い、CLI に `--version` を渡して PREFLIGHT・COMMAND の出力を検証します。
+Windows / Linux / macOS の3 OS で frontend ビルドと `cargo build` を行い、CLI バイナリ `takumi-vid-dl-cli` に `--version` を渡して PREFLIGHT・COMMAND の出力を検証します。
 
 ```text
 gh workflow run verify-cli.yml --ref main

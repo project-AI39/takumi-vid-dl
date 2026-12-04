@@ -64,7 +64,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          bin="target/debug/takumi-vid-dl"
+          bin="target/debug/takumi-vid-dl-cli"
           if [ "$RUNNER_OS" = "Windows" ]; then
             bin="$bin.exe"
           fi

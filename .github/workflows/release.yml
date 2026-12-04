@@ -25,13 +25,13 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            binary: takumi-vid-dl.exe
+            ext: .exe
             asset: takumi-vid-dl-windows-x64.zip
           - os: ubuntu-latest
-            binary: takumi-vid-dl
+            ext: ""
             asset: takumi-vid-dl-linux-x64.zip
           - os: macos-latest
-            binary: takumi-vid-dl
+            ext: ""
             asset: takumi-vid-dl-macos-arm64.zip
 
     steps:
@@ -82,18 +82,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          "./target/release/${{ matrix.binary }}" --version | tee cli-output.txt
+          "./target/release/takumi-vid-dl-cli${{ matrix.ext }}" --version | tee cli-output.txt
           grep -q "TAKUMI VID DL" cli-output.txt
           grep -q "PREFLIGHT" cli-output.txt
           grep -q "COMMAND" cli-output.txt
 
-      - name: Package binary and README
+      - name: Package both binaries and README
         run: |
           set -euo pipefail
           if [ "$RUNNER_OS" = "Windows" ]; then
-            powershell -NoProfile -Command "Compress-Archive -Force -Path 'target/release/${{ matrix.binary }}','README.md' -DestinationPath '${{ matrix.asset }}'"
+            powershell -NoProfile -Command "Compress-Archive -Force -Path 'target/release/takumi-vid-dl${{ matrix.ext }}','target/release/takumi-vid-dl-cli${{ matrix.ext }}','README.md' -DestinationPath '${{ matrix.asset }}'"
           else
-            zip -j "${{ matrix.asset }}" "target/release/${{ matrix.binary }}" README.md
+            zip -j "${{ matrix.asset }}" "target/release/takumi-vid-dl${{ matrix.ext }}" "target/release/takumi-vid-dl-cli${{ matrix.ext }}" README.md
           fi
 
       - name: Upload package
@@ -128,11 +128,11 @@ jobs:
             ## takumi-vid-dl v0.2.0
 
             - Flat, Windows 10-style GUI with four steps: PREFLIGHT / OPTIONS / URLs / DOWNLOAD
-            - One binary: no arguments opens the GUI; yt-dlp arguments run in the CLI
+            - Two binaries in one ZIP: `takumi-vid-dl` opens the GUI, `takumi-vid-dl-cli <yt-dlp args>` runs in the console
             - Bundled Node.js, FFmpeg and yt-dlp, set up and verified automatically
             - Default yt-dlp options for JS runtime, FFmpeg, UTF-8 output and a per-process temp path
             - Editable command preview, templates, folder picker and multi-line URL input
-            - Portable ZIP: unzip and run `takumi-vid-dl` (`takumi-vid-dl.exe` on Windows)
+            - Portable ZIP: unzip and run either binary (add `.exe` on Windows)
 
             Internet access is required on first launch to download the runtime components.
         run: |
