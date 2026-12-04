@@ -1,24 +1,35 @@
 # takumi-vid-dl
 
-Tauri 2 + Svelte 5 で構築された GUI と CLI を統合した動画ダウンローダーです。
+Tauri 2 + Svelte 5 の GUI と、同じバイナリの CLI を統合した動画ダウンローダーです。
 起動時にポータブルな Node.js / FFmpeg / yt-dlp を検証・配置し、配置済みの yt-dlp で動画をダウンロードします。
 
-- **GUI モード**: 引数なしで起動 → Tauri ウィンドウが開きます
-- **CLI モード**: 引数を付けて起動 → ASCII 追記行で bootstrap + ダウンロード
+## 起動モード
 
-## 使い方
+**引数の有無で動作が切り替わります。**
 
-### 引数なし（bootstrap）
+| 起動方法 | モード | 動作 |
+|---|---|---|
+| `takumi-vid-dl`（引数なし） | GUI | Tauri ウィンドウが開き、画面の案内に沿ってダウンロードします |
+| `takumi-vid-dl <yt-dlp の引数...>` | CLI | 起動元コンソールに ASCII 追記行で PREFLIGHT とダウンロード結果を出力します |
 
-```text
-takumi-vid-dl
-```
+CLI は別のコンソールを開きません。GUI は起動時に継承したコンソールを非表示にします。
 
-runtime と yt-dlp を取得・検証して `<exe-dir>/.takumi-vid-dl/runtime/` へ配置し、4つのツールのバージョンを確認します。2回目以降は1日ごとに更新を確認します。
+## GUI
 
-引数の有無と TTY に関わらず、追記行 ASCII 表示で bootstrap とダウンロードを実行します。パイプやリダイレクトなど TTY でない場合も同じ表示になります。
+4つの画面を順に進みます。ヘッダーのステップ表示と、ウィンドウの短辺に追従するレイアウトは全画面で共通です。
 
-### ダウンロード
+| 画面 | 内容 |
+|---|---|
+| `PREFLIGHT` | 8段階の準備とランタイム情報を表示。スキップ・中断も表示し、完了後に次へ進めます |
+| `OPTIONS` | yt-dlp の引数を入力。一覧／テンプレートから挿入、検索、yt-dlp ドキュメントへのリンク |
+| `URLs` | 出力フォルダを選択し、URL を複数行で入力。実際に実行されるコマンドをプレビュー・直接編集 |
+| `DOWNLOAD` | yt-dlp のログを枠内に表示。オートスクロール、完了後の先頭へ戻る操作 |
+
+プレビューには既定値を含めた実際の argv が表示されます（秘密情報は `PRIVATE` にマスク）。出力先は `--paths <folder>` として反映されます。
+
+テンプレートは `<exe-dir>/.takumi-vid-dl/templates.txt` に1行1件で記述します。`#` で始まる行はコメントです。ファイルが無い場合はコメントと記述例付きで自動生成されます。
+
+## CLI
 
 ```text
 takumi-vid-dl <yt-dlp の引数...>
@@ -32,7 +43,7 @@ takumi-vid-dl <yt-dlp の引数...>
 takumi-vid-dl --no-playlist -o "%(title)s.%(ext)s" https://www.youtube.com/watch?v=VIDEO_ID
 ```
 
-URL は好きな位置に置けます。`--` を付けた場合、以降は yt-dlp の規則どおり URL として扱われます。URL が無い場合も自前ではエラーにせず、yt-dlp へそのまま渡します。
+URL は好きな位置に置けます。`--` を付けた場合、以降は yt-dlp の規則どおり URL として扱われます。URL が無い場合も自前ではエラーにせず、yt-dlp へそのまま渡します。`--version` はアプリ独自のオプションではなく、yt-dlp へ渡されます（アプリバージョンはバナーの `v0.2.0` を参照）。
 
 ### ランタイムと出力の既定値
 
@@ -72,18 +83,18 @@ takumi-vid-dl --paths temp:C:\my-cache <URL>
 
 検出はコマンドライン引数のみを対象とします。`yt-dlp.conf` などの設定ファイル内にある指定は走査しないため、自動追加を止めたい場合はコマンドライン側で指定してください。
 
-### ダウンロード時の表示
+### 出力例
 
-引数を付けた起動では、TTY の有無にかかわらず ASCII の追記行だけを出力します。ANSI 色、罫線、特殊グリフ、スピナー、カーソル移動は使いません。
+TTY の有無にかかわらず、ASCII の追記行だけを出力します。ANSI 色、罫線、特殊グリフ、スピナー、カーソル移動は使いません。
 
 ```text
-================================================================================
+===============================================================================
   TAKUMI VID DL  v0.2.0   |   mode: cli   |   started: 2026-12-01 01:52:00
-================================================================================
+===============================================================================
 
 --- [ PREFLIGHT ] --------------------------------------------------------------
   CHK  | os             : detecting host platform                  [ OK ]
-  CHK  | version        : checking tool & runtime versions         [ OK ]
+  CHK  | version        : checking tool & runtime versions         [ SKIP ]
 
 --- [ RUNTIME ] ----------------------------------------------------------------
   ENV  | platform       : windows-x64
@@ -95,22 +106,22 @@ takumi-vid-dl --paths temp:C:\my-cache <URL>
   ENV  | yt-dlp         : 2026.11.24.232653
 
 --- [ COMMAND ] ----------------------------------------------------------------
-  CMD  | exec          : yt-dlp ... (実際のコマンド)
+  CMD  | exec           : yt-dlp ... (実際のコマンド)
 
 --- [ LOG ] --------------------------------------------------------------------
   LOG  | yt-dlp の出力は UTF-8 のまま追記
 
 --- [ RESULT ] -----------------------------------------------------------------
   RES  | status         : OK     finished: 2026-12-01 01:52:01
-================================================================================
+===============================================================================
 ```
 
 | 出力 | 内容 |
 |---|---|
-| 段階行 | 完了は `[ OK ]`、失敗は `[ ERROR ]`。失敗理由は次の行に表示 |
+| 段階行 | 完了 `[ OK ]`、スキップ `[ SKIP ]`、中断 `[ ABORT ]`、失敗 `[ ERROR ]`。失敗理由は次の行に表示 |
 | Runtime 行 | platform / runtime dir / yt-dlp dir / Node.js / FFmpeg / ffprobe / yt-dlp の値をラベル付きで出力 |
 | 最終行 | status (`OK` / `WARN` / `ERROR` / `FAILED`) と finished 時刻 |
-| yt-dlp Command | 実際に起動する yt-dlp の実行ファイルと全引数。折り返さず1行で出力 |
+| yt-dlp Command | 実際に起動する yt-dlp の実行ファイルと全引数。1行で出力 |
 | yt-dlp Output | yt-dlp の行を解析せず、到着順にすべて出力。切り捨てなし |
 
 yt-dlp の出力行は UTF-8 のまま変更せずに出力します。ANSI エスケープと bare CR だけを除去するため、日本語のファイル名もそのまま表示されます。
@@ -123,11 +134,13 @@ yt-dlp が `WARNING` だけを出して exit 0 の場合、CLI の終了コー�
 
 | 用途 | パス |
 |---|---|
-| 実行ファイル | `<exe-dir>/.takumi-vid-dl/runtime/` |
+| 実行ファイル本体 | `<exe-dir>/takumi-vid-dl`（Windows は `.exe`） |
+| runtime | `<exe-dir>/.takumi-vid-dl/runtime/` |
 | state | `<exe-dir>/.takumi-vid-dl/bootstrap-state.json` |
 | 一時ファイル | `<exe-dir>/.takumi-vid-dl/tmp/`（中間ファイルの既定先は `task-<pid>/`） |
 | 起動中の一時領域 | `<exe-dir>/.takumi-vid-dl/tmp/run-<pid>/`（使用時に作成・終了時に削除） |
 | 中間ファイル | `<exe-dir>/.takumi-vid-dl/tmp/task-<pid>/`（ダウンロード後に削除、残っていても次回起動時に削除） |
+| テンプレート | `<exe-dir>/.takumi-vid-dl/templates.txt` |
 
 ## 終了コード
 
@@ -136,64 +149,44 @@ yt-dlp が `WARNING` だけを出して exit 0 の場合、CLI の終了コー�
 
 ## 開発
 
+単一バイナリ `takumi-vid-dl`（GUI/CLI 両モード）が `target/debug/` に出ます。
+root `Cargo.toml` はビルド成果物を出さない virtual manifest です（Rust は `backend/` 単一 package）。
+
 ```text
 cargo fmt --check
-cargo build --workspace
-cargo test --workspace
-openspec validate --all --strict
-```
-
-単一バイナリ `takumi-vid-dl` (GUI/CLI 両モード) が `target/debug/` に出ます。
-root `Cargo.toml` はビルド成果物を出さない virtual manifest です
-(Rust: `backend/` 単一 package に Tauri バックエンドとコアを統合)。
-
-frontend の型・a11y 検証:
-
-```text
+cargo test --manifest-path backend/Cargo.toml
+npm --prefix frontend run check
 npm --prefix frontend run build
-npx --prefix frontend svelte-check --tsconfig ./tsconfig.app.json
 ```
 
-
-## GUI (Tauri)
-
-引数なしで `takumi-vid-dl` を起動すると Tauri 2 + Svelte 5 の GUI が開きます。
-引数を付けて起動すると CLI モード (ASCII 追記行) で動作します。
-
-Tauri の hook (`beforeDevCommand`/`beforeBuildCommand`) は repo root から
-実行される前提で `npm --prefix frontend ...` に統一しています。
-`frontendDist` (`../frontend/dist`) のみ `backend/` 基準の相対パスです。
-
-### ビルド
-
-```text
-cargo build --manifest-path backend/Cargo.toml
-npm run tauri:build
-npm run build
-```
-
-### 開発
-
-```text
-npm run dev
-npm run tauri:dev
-```
-
-
-## ビルドモード
+### ビルドモード
 
 | モード | コマンド | 説明 |
 |---|---|---|
-| ライブコーディング | `npm run dev` | Vite HMR + Tauri dev (HMR) |
-| デバッグビルド | `npm run build:debug` | cargo build + npm build (debug) |
-| リリースビルド | `npm run build:release` | cargo tauri build (release) |
+| ライブコーディング | `npm run dev` | Vite HMR + Tauri dev |
+| デバッグビルド | `npm run build:debug` | frontend ビルド + `cargo build` |
+| リリースビルド | `npm run build:release` | `tauri build` |
+
+Tauri の hook (`beforeDevCommand` / `beforeBuildCommand`) は repo root から実行される前提で `npm --prefix frontend ...` に統一しています。`frontendDist` (`../frontend/dist`) のみ `backend/` 基準の相対パスです。
 
 ### 実行
 
 ```text
-# GUI モード (引数なし)
-./target/debug/takumi-vid-dl.exe
+# GUI モード（引数なし）
+./target/debug/takumi-vid-dl.exe        # Windows
+./target/debug/takumi-vid-dl            # Linux / macOS
 
-# CLI モード (引数あり)
+# CLI モード（引数あり）
 ./target/debug/takumi-vid-dl.exe --version
+./target/debug/takumi-vid-dl --version
+```
+
+## CI
+
+`.github/workflows/verify-cli.yml` は手動起動（`workflow_dispatch`）です。
+Windows / Linux / macOS の3 OS で frontend ビルドと `cargo build` を行い、CLI に `--version` を渡して PREFLIGHT・COMMAND の出力を検証します。
+
+```text
+gh workflow run verify-cli.yml --ref main
+gh run watch --exit-status
 ```
