@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::core::layout::{Platform, RuntimePaths};
-use crate::infra::fs_setup::discover;
+use crate::infra::fs_setup::{clear_task_temp, discover, ensure_run_temp, prepare_task_temp};
 use crate::infra::paths::task_temp_dir;
 
 fn temp_root(name: &str) -> PathBuf {
@@ -43,11 +43,11 @@ fn creates_required_directories() {
         task_temp_dir(&workspace.temp_root)
     );
     assert!(!workspace.run_temp_root.exists());
-    workspace.ensure_run_temp().expect("run directory");
+    ensure_run_temp(&workspace).expect("run directory");
     assert!(workspace.run_temp_root.is_dir());
-    workspace.prepare_task_temp().expect("task directory");
+    prepare_task_temp(&workspace).expect("task directory");
     assert!(workspace.task_temp_root.is_dir());
-    workspace.clear_task_temp();
+    clear_task_temp(&workspace);
     assert!(!workspace.task_temp_root.exists());
     std::fs::remove_dir_all(&root).unwrap();
 }

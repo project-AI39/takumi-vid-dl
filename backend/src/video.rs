@@ -7,7 +7,7 @@ use anyhow::{Result, ensure};
 use crate::core::layout::RuntimePaths;
 use crate::core::output::LineSink;
 use crate::infra::paths::Workspace;
-use crate::infra::process;
+use crate::infra::{fs_setup, process};
 
 /// yt-dlp へ渡す argv と、ランタイム既定値の要否を保持する入力。
 #[derive(Clone, Debug)]
@@ -285,11 +285,11 @@ pub async fn execute(
         "yt-dlp が配置されていません: {}",
         path.display()
     );
-    workspace.prepare_task_temp()?;
+    fs_setup::prepare_task_temp(workspace)?;
     let argv = ytdlp_argv(request, &workspace.paths, &workspace.task_temp_root);
     let path_env = process::yt_dlp_path_env(&workspace.paths)?;
     let result = process::run_ytdlp(&path, &argv, &path_env, lines).await;
-    workspace.clear_task_temp();
+    fs_setup::clear_task_temp(workspace);
     result
 }
 

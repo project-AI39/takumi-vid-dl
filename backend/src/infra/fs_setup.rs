@@ -175,3 +175,38 @@ pub fn discover_from_exe() -> Result<Workspace> {
     let detected = crate::core::layout::detect()?;
     discover(root, detected)
 }
+
+/// 一時ディレクトリを実際に使う直前に作成する。
+pub fn ensure_run_temp(workspace: &Workspace) -> Result<()> {
+    std::fs::create_dir_all(&workspace.run_temp_root).with_context(|| {
+        format!(
+            "cannot create run directory: {}",
+            workspace.run_temp_root.display()
+        )
+    })?;
+    probe_writable(&workspace.run_temp_root)
+}
+
+/// ダウンロード直前に中間ファイル領域を空の状態で用意する。
+pub fn prepare_task_temp(workspace: &Workspace) -> Result<()> {
+    if workspace.task_temp_root.exists() {
+        std::fs::remove_dir_all(&workspace.task_temp_root).with_context(|| {
+            format!(
+                "cannot clear task directory: {}",
+                workspace.task_temp_root.display()
+            )
+        })?;
+    }
+    std::fs::create_dir_all(&workspace.task_temp_root).with_context(|| {
+        format!(
+            "cannot create task directory: {}",
+            workspace.task_temp_root.display()
+        )
+    })?;
+    probe_writable(&workspace.task_temp_root)
+}
+
+/// ダウンロード後に中間ファイル領域を片付ける。
+pub fn clear_task_temp(workspace: &Workspace) {
+    let _ = std::fs::remove_dir_all(&workspace.task_temp_root);
+}

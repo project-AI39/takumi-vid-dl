@@ -93,7 +93,7 @@ async fn orchestrate_with(
     // 同時起動した別プロセスの配置と混ざらないよう、全体をロックで直列化する。
     // ロック取得の前に run_temp だけ作り、配置自体はロック内で行う。
     let _lock = crate::infra::lock::BootstrapLock::acquire(&workspace.app_root).await?;
-    workspace.ensure_run_temp()?;
+    crate::infra::fs_setup::ensure_run_temp(&workspace)?;
     let mut ctx = BootstrapContext::new(state, workspace, client, plan, now);
 
     let outcome = run_steps(&mut ctx, sink, started).await;
