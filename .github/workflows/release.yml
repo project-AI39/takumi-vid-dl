@@ -124,14 +124,26 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
+          NOTES: |
+            ## takumi-vid-dl v0.2.0
+
+            - Flat, Windows 10-style GUI with four steps: PREFLIGHT / OPTIONS / URLs / DOWNLOAD
+            - One binary: no arguments opens the GUI; yt-dlp arguments run in the CLI
+            - Bundled Node.js, FFmpeg and yt-dlp, set up and verified automatically
+            - Default yt-dlp options for JS runtime, FFmpeg, UTF-8 output and a per-process temp path
+            - Editable command preview, templates, folder picker and multi-line URL input
+            - Portable ZIP: unzip and run `takumi-vid-dl` (`takumi-vid-dl.exe` on Windows)
+
+            Internet access is required on first launch to download the runtime components.
         run: |
           set -euo pipefail
           files=(dist/*)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" --notes "$NOTES"
           else
             gh release create "$TAG" "${files[@]}" \
               --draft \
               --title "$TAG" \
-              --notes "Manual release build from ${GITHUB_SHA:0:7}."
+              --notes "$NOTES"
           fi
