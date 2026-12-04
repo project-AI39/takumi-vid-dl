@@ -87,6 +87,20 @@ jobs:
           grep -q "PREFLIGHT" cli-output.txt
           grep -q "COMMAND" cli-output.txt
 
+      - name: Download test videos
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          bin="./target/release/takumi-vid-dl-cli${{ matrix.ext }}"
+          mkdir -p dl-test
+          "$bin" --no-playlist --retries 3 --fragment-retries 3 -o "dl-test/%(id)s.%(ext)s" "https://youtu.be/klqi_h9FElc?si=40BlmU8yw_80vI3M"
+          "$bin" --no-playlist --retries 3 --fragment-retries 3 -o "dl-test/%(id)s.%(ext)s" "https://youtu.be/O0QDEXZhow4?si=CzW0eQs3QHnh5qpl"
+          "$bin" --no-playlist --retries 3 --fragment-retries 3 -o "dl-test/%(id)s.%(ext)s" "https://youtu.be/gaCi7jWsd6M?si=l4zBFswtjaKQa3k7"
+          ls -la dl-test
+          test "$(ls -1 dl-test | wc -l)" -ge 3
+
       - name: Package both binaries and README
         run: |
           set -euo pipefail

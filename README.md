@@ -186,7 +186,14 @@ Tauri の hook (`beforeDevCommand` / `beforeBuildCommand`) は repo root から�
 ## CI
 
 `.github/workflows/verify-cli.yml` は手動起動（`workflow_dispatch`）です。
-Windows / Linux / macOS の3 OS で frontend ビルドと `cargo build` を行い、CLI バイナリ `takumi-vid-dl-cli` に `--version` を渡して PREFLIGHT・COMMAND の出力を検証します。
+Windows / Linux / macOS の3 OS で次の検証を行います。
+
+- `cargo fmt --check`、`cargo test`（Rust 単体テスト）
+- `npm run check` / `npm run build`（frontend 型検査・ビルド）
+- CLI バイナリ `takumi-vid-dl-cli` に `--version` を渡して PREFLIGHT・COMMAND の出力を検証
+
+`.github/workflows/release.yml` は手動起動で、タグ指定で draft release を作ります。
+3 OS で release ビルドし、スモークの後にリリースバイナリでテスト動画3件を実際にダウンロードして成功を確認します。
 
 ```text
 gh workflow run verify-cli.yml --ref main

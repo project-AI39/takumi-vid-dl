@@ -30,6 +30,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
 
+      - name: Check frontend
+        run: npm --prefix frontend run check
+
       - name: Build frontend
         run: npm --prefix frontend run build
 
@@ -56,8 +59,14 @@ jobs:
         with:
           workspaces: . -> target
 
+      - name: Check formatting
+        run: cargo fmt --check --manifest-path backend/Cargo.toml
+
       - name: Build binary
         run: cargo build --manifest-path backend/Cargo.toml
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path backend/Cargo.toml
 
       - name: CLI smoke test
         env:
