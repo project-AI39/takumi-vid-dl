@@ -49,13 +49,28 @@
     ]
   }
 
-  /** A directly edited command already contains the executable and the defaults.
-   * 実行ファイル名は backend `RuntimePaths::ytdlp_exe` の実名と対応する。 */
+  /** backend `core/layout.rs:ytdlp_asset` の実名と対応する。資産追加時はここも更新する。 */
+  const YTDLP_EXE_NAMES = [
+    'yt-dlp',
+    'yt-dlp.exe',
+    'yt-dlp_arm64.exe',
+    'yt-dlp_linux',
+    'yt-dlp_linux_aarch64',
+    'yt-dlp_macos',
+  ]
+
+  /** パス付き・引用符除去済みトークンの basename で判定する。 */
+  function isYtdlpExe(token: string): boolean {
+    const base = token.split(/[/\\]/).pop() ?? token
+    return YTDLP_EXE_NAMES.includes(base.toLowerCase())
+  }
+
+  /** A directly edited command already contains the executable and the defaults. */
   function finalArgv(): string[] {
     if (!commandEdited) return buildArgv()
     const tokens = tokenize(commandText)
     const first = tokens[0] ?? ''
-    return /yt-dlp(?:_arm64)?(?:\.exe)?$/i.test(first) ? tokens.slice(1) : tokens
+    return isYtdlpExe(first) ? tokens.slice(1) : tokens
   }
 
   async function selectFolder() {
