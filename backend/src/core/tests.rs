@@ -318,12 +318,20 @@ mod versions_tests {
 
     #[test]
     fn versions_maps_four_tool_paths() {
+        // `exe_suffix` はコンパイル対象OSに依存する（Windowsのみ `.exe`）。
+        let suffix = RuntimePaths::exe_suffix();
         let paths = tool_paths(&RuntimePaths::new(Path::new("root")), Platform::WindowsX64);
         assert_eq!(paths.len(), 4);
         assert_eq!(paths[0].0, Tool::Node);
-        assert_eq!(paths[0].1, Path::new("root/node/node.exe"));
-        assert_eq!(paths[1].1, Path::new("root/ffmpeg/ffmpeg.exe"));
-        assert_eq!(paths[2].1, Path::new("root/ffmpeg/ffprobe.exe"));
+        assert_eq!(paths[0].1, Path::new(&format!("root/node/node{suffix}")));
+        assert_eq!(
+            paths[1].1,
+            Path::new(&format!("root/ffmpeg/ffmpeg{suffix}"))
+        );
+        assert_eq!(
+            paths[2].1,
+            Path::new(&format!("root/ffmpeg/ffprobe{suffix}"))
+        );
         assert_eq!(paths[3].1, Path::new("root/yt-dlp/yt-dlp.exe"));
     }
 
